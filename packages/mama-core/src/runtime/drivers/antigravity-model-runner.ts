@@ -42,6 +42,7 @@ export interface AntigravityRunnerOptions {
   model?: string;
   systemPrompt?: string;
   requestTimeoutMs?: number;
+  requestMaxMs?: number;
   agent?: string;
   appDataDir?: string;
   geminiDir?: string;
@@ -174,6 +175,8 @@ interface ActiveRequest {
  * current MCP credentials and prevents replayed updates from reaching another request. */
 export class AntigravityModelRunner implements IModelRunner {
   readonly backendType = 'antigravity' as const;
+  // agy 1.5.20 reports invoke_subagent's toolCallId, but the spawn response and subsequent
+  // updates omit the child's native ID. Assistant prose cannot bind a child to this attempt.
   readonly supportsNativeSubagents = false;
   private readonly registry: CodexThreadRegistry;
   private readonly active = new Map<string, ActiveRequest>();
@@ -294,6 +297,7 @@ export class AntigravityModelRunner implements IModelRunner {
       agent: this.config.agent,
       appDataDir: this.config.appDataDir,
       geminiDir: this.config.geminiDir,
+      requestMaxMs: this.config.requestMaxMs,
       requestTimeoutMs: options.requestTimeout ?? this.config.requestTimeoutMs ?? 120_000,
       onUpdate: ({ sessionId, update }) => {
         const event = object(update);

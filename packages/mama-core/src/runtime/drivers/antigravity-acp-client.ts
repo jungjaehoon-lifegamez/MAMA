@@ -15,7 +15,10 @@ export interface AntigravityAcpOptions {
   appDataDir?: string;
   geminiDir?: string;
   env: NodeJS.ProcessEnv;
+  /** Idle timeout for a prompt, response timeout for other RPCs. Zero disables it. */
   requestTimeoutMs: number;
+  /** Independent wall-clock limit for session/prompt. */
+  requestMaxMs?: number;
   onUpdate(params: ObjectValue): void;
   choosePermission(params: ObjectValue): string | undefined;
 }
@@ -40,7 +43,12 @@ export function connectAntigravityAcp(options: AntigravityAcpOptions) {
   );
   const pending = new Map<
     string | number,
-    { resolve(value: unknown): void; reject(error: Error): void }
+    {
+      resolve(value: unknown): void;
+      reject(error: Error): void;
+      promptSession?: string;
+      idleTimer?: NodeJS.Timeout;
+    }
   >();
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
   let sequence = 0;
@@ -57,6 +65,13 @@ export function connectAntigravityAcp(options: AntigravityAcpOptions) {
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
   }
 
+  function observeActivity(sessionId: unknown) {
+    if (typeof sessionId !== 'string') return;
+    for (const entry of pending.values()) {
+      if (entry.promptSession === sessionId) entry.idleTimer?.refresh();
+    }
+  }
+
   child.once('error', fail);
   child.stdin.on('error', fail);
   child.once('close', (code) => fail(new Error('Antigravity ACP closed, exit ' + code)));
@@ -67,6 +82,7 @@ export function connectAntigravityAcp(options: AntigravityAcpOptions) {
       if (typeof msg.method === 'string') {
         if (msg.id !== undefined) {
           if (msg.method === 'session/request_permission' && object(msg.params)) {
+            observeActivity(msg.params.sessionId);
             const id = options.choosePermission(msg.params);
             send({
               id: msg.id,
@@ -79,8 +95,10 @@ export function connectAntigravityAcp(options: AntigravityAcpOptions) {
             });
           } else
             send({ id: msg.id, error: { code: -32601, message: 'Unsupported client method' } });
-        } else if (msg.method === 'session/update' && object(msg.params))
+        } else if (msg.method === 'session/update' && object(msg.params)) {
+          observeActivity(msg.params.sessionId);
           options.onUpdate(msg.params);
+        }
       } else if (typeof msg.id === 'number' || typeof msg.id === 'string') {
         const entry = pending.get(msg.id);
         if (object(msg.error)) entry?.reject(new Error(String(msg.error.message)));
@@ -98,17 +116,31 @@ export function connectAntigravityAcp(options: AntigravityAcpOptions) {
       const id = inputId ?? ++sequence;
       if (pending.has(id)) throw new Error('ACP request id is already in use');
       let timer: NodeJS.Timeout | undefined;
+      let maxTimer: NodeJS.Timeout | undefined;
       try {
         return await new Promise((resolve, reject) => {
-          pending.set(id, { resolve, reject });
-          timer = setTimeout(
-            () => reject(new Error('ACP timeout: ' + method)),
-            options.requestTimeoutMs
-          );
+          const promptSession =
+            method === 'session/prompt' && typeof params.sessionId === 'string'
+              ? params.sessionId
+              : undefined;
+          if (options.requestTimeoutMs > 0) {
+            timer = setTimeout(
+              () => reject(new Error('ACP timeout: ' + method)),
+              options.requestTimeoutMs
+            );
+          }
+          if (promptSession && options.requestMaxMs && options.requestMaxMs > 0) {
+            maxTimer = setTimeout(
+              () => reject(new Error('ACP turn exceeded ' + options.requestMaxMs + ' ms')),
+              options.requestMaxMs
+            );
+          }
+          pending.set(id, { resolve, reject, promptSession, idleTimer: timer });
           send({ id, method, params });
         });
       } finally {
         clearTimeout(timer);
+        clearTimeout(maxTimer);
         pending.delete(id);
       }
     },
