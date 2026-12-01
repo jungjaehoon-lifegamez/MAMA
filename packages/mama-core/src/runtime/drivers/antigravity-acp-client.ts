@@ -12,6 +12,7 @@ export interface AntigravityAcpOptions {
   command: string;
   cwd: string;
   agent?: string;
+  settingsPath?: string;
   appDataDir?: string;
   geminiDir?: string;
   env: NodeJS.ProcessEnv;
@@ -27,6 +28,7 @@ export function connectAntigravityAcp(options: AntigravityAcpOptions) {
   const child = spawn(
     options.command,
     [
+      ...(options.settingsPath ? ['--settings', options.settingsPath] : []),
       'acp',
       '--sandbox',
       '--disable-telemetry',

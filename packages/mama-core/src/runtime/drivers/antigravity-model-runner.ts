@@ -44,6 +44,9 @@ export interface AntigravityRunnerOptions {
   requestTimeoutMs?: number;
   requestMaxMs?: number;
   agent?: string;
+  settingsPath?: string;
+  /** Consumer fingerprint of the effective native policy, including the named agent's tool grants. */
+  launchPolicyFingerprint?: string;
   sessionMode?: 'default' | 'accept-edits' | 'plan';
   appDataDir?: string;
   geminiDir?: string;
@@ -211,6 +214,8 @@ export class AntigravityModelRunner implements IModelRunner {
         JSON.stringify([
           this.config.mcpServers,
           this.config.agent,
+          this.config.settingsPath,
+          this.config.launchPolicyFingerprint,
           this.config.sessionMode,
           this.config.appDataDir,
           this.config.geminiDir,
@@ -300,6 +305,7 @@ export class AntigravityModelRunner implements IModelRunner {
       cwd,
       env: this.config.processEnv,
       agent: this.config.agent,
+      settingsPath: this.config.settingsPath,
       appDataDir: this.config.appDataDir,
       geminiDir: this.config.geminiDir,
       requestMaxMs: this.config.requestMaxMs,

@@ -30,6 +30,7 @@ beforeEach(() => {
   vi.mocked(spawn).mockReturnValue(child as unknown as ChildProcess);
   client = connectAntigravityAcp({
     command: 'fixture',
+    settingsPath: '/fixture/control/settings.json',
     cwd: '/',
     env: {},
     requestTimeoutMs: 100,
@@ -44,6 +45,14 @@ afterEach(async () => {
   await client.stop();
   stdout.removeAllListeners();
   vi.useRealTimers();
+});
+
+it('passes the managed settings path to agy before its acp subcommand', () => {
+  expect(vi.mocked(spawn).mock.lastCall?.[1]?.slice(0, 3)).toEqual([
+    '--settings',
+    '/fixture/control/settings.json',
+    'acp',
+  ]);
 });
 
 it('refreshes the idle timer on this session’s activity without extending the hard timeout', async () => {
