@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve, sep } from 'node:path';
 import { normalizeReadPaths, physicalReadPath } from './backend-security.js';
@@ -65,7 +65,6 @@ export function prepareAntigravityIsolation(options: AntigravityIsolationOptions
     enableTerminalSandbox: true,
     allowNonWorkspaceAccess: false,
     disableSlashCommands: true,
-    enableTelemetry: false,
     permissions: {
       allow: ['read_file(*)', fileRule('write_file', workspace), 'mcp(mama/*)'],
       deny: [
@@ -107,10 +106,8 @@ export function prepareAntigravityIsolation(options: AntigravityIsolationOptions
     '',
   ].join('\n');
 
-  writeControlFile(
-    join(home, '.gemini', 'antigravity-cli', 'settings.json'),
-    JSON.stringify(settings, null, 2) + '\n'
-  );
+  const settingsPath = join(home, '.gemini', 'antigravity-cli', 'settings.json');
+  writeControlFile(settingsPath, JSON.stringify(settings, null, 2) + '\n');
   writeControlFile(join(home, '.gemini', 'config', 'agents', 'mama.md'), agent);
   // Provider-internal transfers must not follow a workspace-owned temporary path.
   const tmp = join(home, 'tmp');
@@ -128,5 +125,8 @@ export function prepareAntigravityIsolation(options: AntigravityIsolationOptions
   for (const name of ['PATH', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ']) {
     if (source[name] !== undefined) processEnv[name] = source[name];
   }
-  return { home, processEnv, agent: 'mama' };
+  const policyFingerprint = createHash('sha256')
+    .update(JSON.stringify([settings, agent]))
+    .digest('hex');
+  return { home, processEnv, agent: 'mama', settingsPath, policyFingerprint };
 }

@@ -24,14 +24,12 @@ describe('managed Antigravity isolation', () => {
     });
   }
   it('keeps the managed account and protected path out of native reads, and limits MCP and shell grants', () => {
-    const { home, processEnv } = prepare(false);
+    const { home, processEnv, settingsPath } = prepare(false);
     expect(processEnv.HOME).toBe(home);
     expect(processEnv.PATH).toBe('/bin');
     expect(processEnv.GEMINI_API_KEY).toBeUndefined();
     expect(processEnv.NODE_OPTIONS).toBeUndefined();
-    const settings = JSON.parse(
-      readFileSync(join(home, '.gemini/antigravity-cli/settings.json'), 'utf8')
-    );
+    const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
     expect(settings).toMatchObject({
       enableTerminalSandbox: true,
       toolPermission: 'proceed-in-sandbox',
@@ -54,10 +52,10 @@ describe('managed Antigravity isolation', () => {
     );
   });
   it('replaces search grants on role changes', () => {
-    const { home } = prepare(true);
+    const { home, policyFingerprint } = prepare(true);
     const profile = join(home, '.gemini/config/agents/mama.md');
     expect(readFileSync(profile, 'utf8')).toContain('  - search_web\n');
-    prepare(false);
+    expect(prepare(false).policyFingerprint).not.toBe(policyFingerprint);
     expect(readFileSync(profile, 'utf8')).not.toContain('search_web');
     expect(readFileSync(profile, 'utf8')).toContain('  - run_command\n');
   });
