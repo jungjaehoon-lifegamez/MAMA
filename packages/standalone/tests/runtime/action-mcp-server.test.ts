@@ -234,6 +234,35 @@ describe('mama action MCP server — handleRequest unit surface', () => {
     expect((response?.result as { isError?: boolean }).isError).toBeUndefined();
   });
 
+  it('accepts caller identity only from Antigravity transport metadata', async () => {
+    const call = vi.fn(async () => ({ status: 'completed', data: null }));
+    const invoke = (params: Record<string, unknown>) =>
+      handleRequest(
+        { jsonrpc: '2.0', id: 1, method: 'tools/call', params },
+        { client: { call } as never, backend: 'antigravity' }
+      );
+    const args = { code: 'return 1' };
+    const meta = {
+      'antigravity.google/conversation_id': 'child',
+      'antigravity.google/root_conversation_id': 'root',
+      progressToken: 'request',
+    };
+    for (const params of [
+      { name: 'code_act', arguments: args },
+      { name: 'code_act', arguments: { ...args, __mama_caller: parentCaller }, _meta: meta },
+      { name: 'work.create', arguments: {}, _meta: meta },
+    ]) {
+      expect((await invoke(params))?.result).toMatchObject({ isError: true });
+    }
+    expect(call).not.toHaveBeenCalled();
+    await invoke({ name: 'code_act', arguments: args, _meta: meta });
+    expect(call).toHaveBeenCalledWith({
+      action: 'code_act',
+      input: args,
+      session: { nativeCaller: { session_id: 'root', agent_id: 'child', tool_use_id: 'request' } },
+    });
+  });
+
   it('a failed action result is success:false + isError — never a silent pass', async () => {
     const response = await handleRequest(
       {
