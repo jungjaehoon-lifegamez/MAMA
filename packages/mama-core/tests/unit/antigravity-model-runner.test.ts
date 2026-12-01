@@ -28,7 +28,7 @@ let respond: Respond;
 const sessionParams: Params[] = [];
 const cancels: string[] = [];
 
-function runner() {
+function runner(sessionMode?: 'default' | 'accept-edits') {
   const value = new AntigravityModelRunner({
     command: 'agy',
     workspaceDir: cwd,
@@ -37,6 +37,7 @@ function runner() {
     mcpServers: [],
     systemPrompt: 'system',
     model: 'chosen',
+    sessionMode,
   });
   handles.push(value);
   return value;
@@ -73,7 +74,7 @@ beforeEach(() => {
         return {};
       }
       if (method === 'session/new') return { sessionId: 'thread-' + ++serial };
-      if (method === 'session/set_model') return {};
+      if (method === 'session/set_model' || method === 'session/set_mode') return {};
       throw new Error('Unexpected request ' + method);
     },
     cancel(id) {
@@ -190,6 +191,19 @@ describe('Antigravity ACP model runner', () => {
     await next.resetSession(undefined, 'a');
     expect(next.getSessionPolicyStatus({ sessionKey: 'a' })).toBe('missing');
     expect(next.getSessionPolicyStatus({ sessionKey: 'b' })).toBe('compatible');
+  });
+
+  it('sets the granted permission mode on each native process and rotates changed policies', async () => {
+    const first = runner('accept-edits');
+    await first.prompt('new');
+    await first.stop();
+    const resumed = runner('accept-edits');
+    await resumed.prompt('continued');
+    expect(sessionParams.filter((v) => v.method === 'session/set_mode')).toEqual([
+      { method: 'session/set_mode', sessionId: 'thread-1', modeId: 'accept-edits' },
+      { method: 'session/set_mode', sessionId: 'thread-1', modeId: 'accept-edits' },
+    ]);
+    expect(runner('default').getSessionPolicyStatus({})).toBe('mismatch');
   });
 
   it('does not dispatch if host journaling fails and does not replay a lost RPC', async () => {

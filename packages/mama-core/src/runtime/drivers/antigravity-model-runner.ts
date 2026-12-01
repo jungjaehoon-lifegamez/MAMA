@@ -44,6 +44,7 @@ export interface AntigravityRunnerOptions {
   requestTimeoutMs?: number;
   requestMaxMs?: number;
   agent?: string;
+  sessionMode?: 'default' | 'accept-edits' | 'plan';
   appDataDir?: string;
   geminiDir?: string;
 }
@@ -161,6 +162,9 @@ async function openSession(
   if (model && object(state?.models)?.currentModelId !== model) {
     await client.request('session/set_model', { sessionId, modelId: model });
   }
+  if (config.sessionMode && object(state?.modes)?.currentModeId !== config.sessionMode) {
+    await client.request('session/set_mode', { sessionId, modeId: config.sessionMode });
+  }
   return sessionId;
 }
 
@@ -207,6 +211,7 @@ export class AntigravityModelRunner implements IModelRunner {
         JSON.stringify([
           this.config.mcpServers,
           this.config.agent,
+          this.config.sessionMode,
           this.config.appDataDir,
           this.config.geminiDir,
         ])
