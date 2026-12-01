@@ -49,7 +49,6 @@ async function fixture(backend: BackendType, root: string) {
     reportStore: createPersistentReportStore({ filePath: reportPath }),
     attachmentPorts: { workspaceDir: workspace, telegram: () => ({ sendFile }) },
   });
-  let session: NativeSession;
   let script: string;
   let sequence = 0;
   const nativeId = randomUUID();
@@ -111,7 +110,7 @@ async function fixture(backend: BackendType, root: string) {
     },
     stop: vi.fn(),
   } as IModelRunner;
-  session = createNativeSession({
+  const session: NativeSession = createNativeSession({
     backend,
     model: 'fixture-model',
     workspaceDir: workspace,

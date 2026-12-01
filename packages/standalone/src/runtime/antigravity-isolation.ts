@@ -130,3 +130,35 @@ export function prepareAntigravityIsolation(options: AntigravityIsolationOptions
     .digest('hex');
   return { home, processEnv, agent: 'mama', settingsPath, policyFingerprint };
 }
+
+/** Named ACP agents inherit MCP from their managed home. Session-provided servers are only
+ * visible on the default agent in agy 1.5.21. Register exactly the host action server. */
+export function writeAntigravityActionServer(
+  home: string,
+  command: string,
+  env: Record<string, string>
+): string {
+  const config =
+    JSON.stringify({
+      mcpServers: {
+        mama: {
+          command: process.execPath,
+          args: [command, '--antigravity'],
+          env,
+          enabledTools: ['code_act'],
+          tools: { code_act: { eager: true } },
+        },
+      },
+    }) + '\n';
+  writeControlFile(join(home, '.gemini', 'config', 'mcp_config.json'), config);
+  return config;
+}
+
+/** agy 1.5.21 requests this once per MCP execution in accept-edits mode. The action
+ * server authenticates each call against the live principal and its native session. */
+export function antigravityActionPermission(params: Record<string, unknown>): string | undefined {
+  const call = params.toolCall as { name?: unknown } | undefined;
+  if (call?.name !== 'mcp_mama_code_act' || !Array.isArray(params.options)) return undefined;
+  const allow = params.options.find((option) => option?.kind === 'allow_once');
+  return typeof allow?.optionId === 'string' ? allow.optionId : undefined;
+}

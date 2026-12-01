@@ -2,7 +2,10 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { prepareAntigravityIsolation } from '../../src/runtime/antigravity-isolation.js';
+import {
+  antigravityActionPermission,
+  prepareAntigravityIsolation,
+} from '../../src/runtime/antigravity-isolation.js';
 
 describe('managed Antigravity isolation', () => {
   let root: string;
@@ -66,4 +69,23 @@ describe('managed Antigravity isolation', () => {
     expect(() => prepare(true)).toThrow('unmanaged customizations');
     expect(readFileSync(join(directory, 'agents.json'), 'utf8')).toBe('[]\n');
   });
+});
+
+it('approves only the action MCP tool by its native name for one request', () => {
+  const options = [
+    { kind: 'allow_once', optionId: 'single' },
+    { kind: 'allow_always', optionId: 'persistent' },
+  ];
+  expect(antigravityActionPermission({ options, toolCall: { name: 'mcp_mama_code_act' } })).toBe(
+    'single'
+  );
+  expect(
+    antigravityActionPermission({
+      options,
+      toolCall: { name: 'run_command', title: 'Run mcp_mama_code_act' },
+    })
+  ).toBeUndefined();
+  expect(
+    antigravityActionPermission({ options: [options[1]], toolCall: { name: 'mcp_mama_code_act' } })
+  ).toBeUndefined();
 });

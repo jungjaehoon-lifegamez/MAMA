@@ -841,6 +841,9 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
         ...(options.sandboxNetworkProxy === undefined
           ? {}
           : { sandboxNetworkProxy: options.sandboxNetworkProxy }),
+        ...(options.backend === 'antigravity'
+          ? { socketPath: options.socketPath, credentialPath: options.credentialPath }
+          : {}),
         actionSurface: surface,
         // The standing text is the session's system prompt: sent on a new thread and
         // re-supplied when a durable thread resumes after a restart.
@@ -1171,11 +1174,11 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
         const caller = context.session?.nativeCaller;
         if (caller !== undefined) {
           const principalSession = sessions.get(context.access.principalId).native;
-          if (options.backend !== 'claude' || !principalSession.callAction)
+          if (options.backend === 'codex' || !principalSession.callAction)
             throw new Error(
               context.access.principalId === options.ownerPrincipalId
-                ? 'Native caller attribution requires the Claude owner session'
-                : 'Native caller attribution requires a served Claude session'
+                ? 'Native caller attribution requires a served MCP owner session'
+                : 'Native caller attribution requires a served MCP session'
             );
           return principalSession.callAction(call, caller);
         }

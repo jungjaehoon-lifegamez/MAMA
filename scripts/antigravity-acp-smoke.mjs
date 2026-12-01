@@ -85,6 +85,7 @@ function connect(cwd) {
 async function smoke() {
   const cwd = await mkdtemp(join(tmpdir(), 'mama-agy-acp-'));
   const receipt = randomUUID();
+  let currentReceipt = receipt;
   const ledger = join(cwd, 'ledger');
   const principalId = 'probe';
   const credentialPath = join(cwd, 'runtime', 'credential');
@@ -105,7 +106,7 @@ async function smoke() {
         assert.equal(context.session?.nativeCaller?.session_id, sessionId);
         assert.ok(context.session?.nativeCaller?.tool_use_id);
         calls++;
-        return receipt;
+        return currentReceipt;
       },
     },
   ]);
@@ -201,16 +202,15 @@ async function smoke() {
     await client.stop();
     client = connect(cwd);
     await client.initialize();
-    await client.request('session/load', { cwd, mcpServers: [], sessionId });
-    assert.ok(
-      (
-        await client.prompt(
-          sessionId,
-          'Repeat the earlier receipt exactly from conversation history.'
-        )
-      ).includes(receipt),
-      'Receipt missing after restart'
+    currentReceipt = randomUUID();
+    await client.request('session/load', { cwd, mcpServers: [params.mcpServers[0]], sessionId });
+    const resumed = await client.prompt(
+      sessionId,
+      'Read the new receipt from MAMA using receipt.read({}). Return both the old receipt from history and the new receipt.'
     );
+    assert.ok(resumed.includes(receipt), 'Receipt missing from conversation after restart');
+    assert.ok(resumed.includes(currentReceipt), 'Fresh receipt missing from resumed MAMA action');
+    assert.equal(calls, 2);
     assert.equal(await readFile(ledger, 'utf8'), 'recorded\n');
     console.log('Conversation survived process restart, one effect recorded');
   } finally {

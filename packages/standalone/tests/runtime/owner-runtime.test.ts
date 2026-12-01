@@ -186,50 +186,53 @@ describe('owner runtime assembly', () => {
     }
   });
 
-  it('routes authenticated Claude socket caller facts to the active native session', async () => {
-    const home = mkdtempSync(join(tmpdir(), 'caller-socket-'));
-    homes.push(home);
-    const callAction = vi.fn(async () => ({ status: 'completed' as const, data: { ok: true } }));
-    const owner = await createOwnerRuntime({
-      backend: 'claude',
-      model: 'fixture-model',
-      rawPath: join(home, 'raw'),
-      databasePath: join(home, 'state.db'),
-      socketPath: join(home, 'runtime.sock'),
-      credentialPath: join(home, 'credential'),
-      runtimeRoot: home,
-      timeZone: createTimeZoneSetting('UTC'),
-      workspaceDir: join(home, 'workspace'),
-      ownerPrincipalId: 'owner',
-      agentId: 'agent',
-      scopes: [],
-      nativeSession: { stop: async () => {}, callAction },
-      maxTurns: 10,
-      timeout: 1_000,
-    });
-    try {
-      const client = createClient({
+  it.each(['claude', 'antigravity'] as const)(
+    'routes authenticated %s socket caller facts to the active native session',
+    async (backend) => {
+      const home = mkdtempSync(join(tmpdir(), 'caller-socket-'));
+      homes.push(home);
+      const callAction = vi.fn(async () => ({ status: 'completed' as const, data: { ok: true } }));
+      const owner = await createOwnerRuntime({
+        backend,
+        model: 'fixture-model',
+        rawPath: join(home, 'raw'),
+        databasePath: join(home, 'state.db'),
         socketPath: join(home, 'runtime.sock'),
-        journalPath: join(home, 'journal.jsonl'),
-        credential: readFileSync(join(home, 'credential'), 'utf8').trim(),
+        credentialPath: join(home, 'credential'),
+        runtimeRoot: home,
+        timeZone: createTimeZoneSetting('UTC'),
+        workspaceDir: join(home, 'workspace'),
+        ownerPrincipalId: 'owner',
+        agentId: 'agent',
+        scopes: [],
+        nativeSession: { stop: async () => {}, callAction },
+        maxTurns: 10,
+        timeout: 1_000,
       });
-      const caller = { session_id: 'session', tool_use_id: 'call', agent_id: 'child' };
-      expect(
-        await client.call({
-          action: 'work.create',
-          input: { topic: 'fixture' },
-          operationId: 'op-fixture',
-          session: { nativeCaller: caller },
-        })
-      ).toMatchObject({ status: 'completed' });
-      expect(callAction).toHaveBeenCalledWith(
-        { action: 'work.create', input: { topic: 'fixture' }, operationId: 'op-fixture' },
-        caller
-      );
-    } finally {
-      await owner.stop();
+      try {
+        const client = createClient({
+          socketPath: join(home, 'runtime.sock'),
+          journalPath: join(home, 'journal.jsonl'),
+          credential: readFileSync(join(home, 'credential'), 'utf8').trim(),
+        });
+        const caller = { session_id: 'session', tool_use_id: 'call', agent_id: 'child' };
+        expect(
+          await client.call({
+            action: 'work.create',
+            input: { topic: 'fixture' },
+            operationId: 'op-fixture',
+            session: { nativeCaller: caller },
+          })
+        ).toMatchObject({ status: 'completed' });
+        expect(callAction).toHaveBeenCalledWith(
+          { action: 'work.create', input: { topic: 'fixture' }, operationId: 'op-fixture' },
+          caller
+        );
+      } finally {
+        await owner.stop();
+      }
     }
-  });
+  );
   it('reloads an external owner policy and fingerprints exact file bytes', () => {
     const home = mkdtempSync(join(tmpdir(), 'mama-owner-policy-'));
     homes.push(home);
