@@ -110,6 +110,39 @@ describe('Antigravity ACP model runner', () => {
     expect(onInputDispatch).not.toHaveBeenCalled();
   });
 
+  it('keeps one invocation when ACP supplies its arguments after the pending call', async () => {
+    const onToolUse = vi.fn();
+    const onToolInputUpdate = vi.fn();
+    const onToolComplete = vi.fn();
+    const input = { CommandLine: 'pwd' };
+    respond = async ({ sessionId }, client) => {
+      const update = (fields: Params) =>
+        client.onUpdate({
+          sessionId,
+          update: { sessionUpdate: 'tool_call_update', toolCallId: 'tool-1', ...fields },
+        });
+      update({ sessionUpdate: 'tool_call', name: 'run_command', status: 'pending' });
+      expect(onToolUse).toHaveBeenCalledTimes(1);
+      update({ status: 'in_progress', rawInput: input });
+      update({ rawInput: { ...input } });
+      update({ status: 'completed', rawInput: null, rawOutput: 'done' });
+      update({ status: 'completed', rawInput: { CommandLine: 'too late' } });
+      return { stopReason: 'end_turn' };
+    };
+    const result = await runner().prompt('fixture', {
+      onToolUse,
+      onToolInputUpdate,
+      onToolComplete,
+    });
+    expect(onToolUse.mock.calls).toEqual([['run_command', { nativeToolUseId: 'tool-1' }]]);
+    expect(onToolInputUpdate.mock.calls).toEqual([
+      ['run_command', { ...input, nativeToolUseId: 'tool-1' }],
+    ]);
+    expect(onToolComplete.mock.calls).toEqual([['run_command', 'tool-1', false]]);
+    expect(result.completedToolExchanges).toHaveLength(1);
+    expect(result.completedToolExchanges![0].toolUse.input).toEqual(input);
+  });
+
   it('binds the caller ID before write; only the final RPC acknowledges this turn', async () => {
     const value = runner();
     const events: string[] = [];

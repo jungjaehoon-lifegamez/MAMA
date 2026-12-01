@@ -3,6 +3,7 @@ import { AgentError } from './drivers/types.js';
 /** Notifications are observations, not backend pre-execution authorization hooks. */
 export interface NativeEffectObserver {
   started(name: string, input: Record<string, unknown>): void;
+  inputUpdated?(name: string, input: Record<string, unknown>): void;
   settled(name: string, toolUseId: string, isError: boolean, outcome?: 'unknown'): void;
   interrupted(): void;
   /** Settle the durable admission marker only after a clean run return. */
@@ -103,6 +104,10 @@ export class NativeEffectReplayBoundary {
     if (NATIVE_EFFECT_NAMES.has(name.toLowerCase())) this.observed = true;
     if (isAppToolName(name) && input.readOnlyHint !== true) this.observed = true;
     this.observe(() => this.observer?.started(name, input));
+  }
+
+  inputUpdated(name: string, input: Record<string, unknown>): void {
+    if (isNativeToolName(name)) this.observe(() => this.observer?.inputUpdated?.(name, input));
   }
 
   settled(name: string, toolUseId: string, isError: boolean, outcome?: 'unknown'): void {

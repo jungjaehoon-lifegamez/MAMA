@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { connectAntigravityAcp } from './antigravity-acp-client.js';
@@ -74,13 +75,18 @@ class TurnStream {
     const id = event.toolCallId;
     if (typeof id !== 'string' || !id) throw new Error('ACP tool update lacks toolCallId');
     if (this.finished.has(id)) return;
+    const input = object(event.rawInput);
     let tool = this.open.get(id);
     if (!tool) {
       if (typeof event.name !== 'string' || !event.name)
         throw new Error('ACP tool call lacks name');
-      tool = { type: 'tool_use', id, name: event.name, input: object(event.rawInput) ?? {} };
+      tool = { type: 'tool_use', id, name: event.name, input: input ?? {} };
       this.open.set(id, tool);
       this.callbacks.onToolUse?.(tool.name, { ...tool.input, nativeToolUseId: id });
+    } else if (input && !isDeepStrictEqual(input, tool.input)) {
+      // A provided rawInput replaces that field. Omitted or null rawInput leaves it unchanged.
+      tool.input = input;
+      this.callbacks.onToolInputUpdate?.(tool.name, { ...input, nativeToolUseId: id });
     }
     if (event.status !== 'completed' && event.status !== 'failed') return;
     const output = event.rawOutput;

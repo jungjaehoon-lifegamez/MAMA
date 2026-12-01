@@ -175,6 +175,8 @@ export interface PromptCallbacks {
   onAccepted?: (receipt: NativeInputReceipt) => void;
   onDelta?: (text: string) => void;
   onToolUse?: (name: string, input: Record<string, unknown>) => void;
+  /** More precise native arguments for an already observed tool invocation. */
+  onToolInputUpdate?: (name: string, input: Record<string, unknown>) => void;
   /** unknown means the child ended without a matching tool result. */
   onToolComplete?: (tool: string, toolUseId: string, isError: boolean, outcome?: 'unknown') => void;
   /**
