@@ -27,7 +27,10 @@ export function connectAntigravityAcp(options: AntigravityAcpOptions) {
       stdio: ['pipe', 'pipe', 'inherit'],
     }
   );
-  const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void }>();
+  const pending = new Map<
+    string | number,
+    { resolve(value: unknown): void; reject(error: Error): void }
+  >();
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()));
   let sequence = 0;
   let failure: Error | undefined;
@@ -67,7 +70,7 @@ export function connectAntigravityAcp(options: AntigravityAcpOptions) {
             send({ id: msg.id, error: { code: -32601, message: 'Unsupported client method' } });
         } else if (msg.method === 'session/update' && object(msg.params))
           options.onUpdate(msg.params);
-      } else if (typeof msg.id === 'number') {
+      } else if (typeof msg.id === 'number' || typeof msg.id === 'string') {
         const entry = pending.get(msg.id);
         if (object(msg.error)) entry?.reject(new Error(String(msg.error.message)));
         else if ('result' in msg) entry?.resolve(msg.result);
@@ -80,8 +83,9 @@ export function connectAntigravityAcp(options: AntigravityAcpOptions) {
   });
 
   return {
-    async request(method: string, params: ObjectValue): Promise<unknown> {
-      const id = ++sequence;
+    async request(method: string, params: ObjectValue, inputId?: string): Promise<unknown> {
+      const id = inputId ?? ++sequence;
+      if (pending.has(id)) throw new Error('ACP request id is already in use');
       let timer: NodeJS.Timeout | undefined;
       try {
         return await new Promise((resolve, reject) => {

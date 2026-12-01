@@ -12,6 +12,7 @@
  */
 
 import { randomUUID } from 'crypto';
+import type { BackendType } from './drivers/types.js';
 import * as debugLogger from '../debug-logger.js';
 
 const { DebugLogger } = debugLogger as {
@@ -164,7 +165,7 @@ export class SessionPool {
   updateTokens(
     channelKey: string,
     _inputTokens: number,
-    _backend?: 'claude' | 'codex'
+    _backend?: BackendType
   ): { totalTokens: number; nearThreshold: boolean } {
     const existing = this.sessions.get(channelKey);
     if (!existing) {

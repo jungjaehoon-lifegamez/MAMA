@@ -1097,27 +1097,56 @@ describe('v7 R2: native acceptance is durable and separate from adapter completi
     expect(second.read()).toMatchObject({ nativeDelivery: { state: 'settled' } });
   });
 
-  it('does not replay a dispatch whose native acknowledgement was lost', async () => {
-    let calls = 0;
-    const h = await boot({
-      deliver: async (_row, context) => {
-        calls++;
-        context?.onInputDispatch({
-          backend: 'claude',
-          sessionId: 'session',
-          inputId: context.nativeInputId,
-        });
-        throw new Error('transport lost before acknowledgement');
-      },
-    });
+  it('journals only the matching ACP prompt response and retains it on reopen', async () => {
+    const h = await boot({ deliver: async () => {} });
     h.accept();
-    await h.runtime.drainOnce();
-    h.db.prepare('UPDATE mailbox_inputs SET claimed_at = 0, retry_after = 0').run();
-    h.runtime.mailbox!.replayStale(0);
-    await h.runtime.drainOnce();
-    expect(calls).toBe(1);
-    expect(h.read()).toMatchObject({ nativeDelivery: { state: 'uncertain', receipt: null } });
+    const row = h.runtime.mailbox!.claimNext()!;
+    const journal = h.runtime.mailbox!.nativeInputs;
+    const dispatch = {
+      backend: 'antigravity' as const,
+      sessionId: 'session',
+      inputId: journal.prepare(row.id).invocationId!,
+    };
+    journal.dispatch(row.id, dispatch);
+    expect(journal.get(row.id)).toMatchObject({ state: 'dispatching', receipt: null });
+    const receipt = { ...dispatch, acknowledgement: 'prompt_response' as const };
+    expect(() => journal.accept(row.id, { ...receipt, inputId: 'other-request' })).toThrow(
+      /does not match/
+    );
+    // A durable dispatch record alone does not establish an acknowledgement.
+    expect(() => journal.accept(row.id, dispatch as typeof receipt)).toThrow(/ACP prompt response/);
+    journal.accept(row.id, receipt);
+    await h.close();
+    const reopened = await boot({ deliver: async () => {} }, h.dir);
+    const restored = reopened.runtime.mailbox!.nativeInputs;
+    expect(restored.get(row.id)?.receipt).toEqual(receipt);
+    expect(restored.listByReceipt(receipt, 'owner').inputIds).toEqual([row.id]);
   });
+
+  it.each(['claude', 'antigravity'] as const)(
+    'does not replay a %s dispatch whose native acknowledgement was lost',
+    async (backend) => {
+      let calls = 0;
+      const h = await boot({
+        deliver: async (_row, context) => {
+          calls++;
+          context?.onInputDispatch({
+            backend,
+            sessionId: 'session',
+            inputId: context.nativeInputId,
+          });
+          throw new Error('transport lost before acknowledgement');
+        },
+      });
+      h.accept();
+      await h.runtime.drainOnce();
+      h.db.prepare('UPDATE mailbox_inputs SET claimed_at = 0, retry_after = 0').run();
+      h.runtime.mailbox!.replayStale(0);
+      await h.runtime.drainOnce();
+      expect(calls).toBe(1);
+      expect(h.read()).toMatchObject({ nativeDelivery: { state: 'uncertain', receipt: null } });
+    }
+  );
 
   it('keeps an unresolved accepted input beyond ordinary ACK retention', async () => {
     const h = await boot({
