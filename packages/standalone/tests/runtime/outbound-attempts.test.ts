@@ -98,6 +98,22 @@ describe('outbound attempts', () => {
     expect(outboundAttempt('WebSearch', { query: 'exchange rate' }, 'mr')).toBeNull();
   });
 
+  it('observes the ACP shell command field and keeps its search query in the tool trace', () => {
+    expect(
+      outboundAttempt(
+        'run_command',
+        { CommandLine: 'curl https://fixture.example/', nativeToolUseId: 'cmd' },
+        'run'
+      )
+    ).toMatchObject({
+      class: 'outbound_attempt',
+      tool: 'run_command',
+      callId: 'cmd',
+      summary: 'curl https://fixture.example/',
+    });
+    expect(outboundAttempt('search_web', { query: 'fixture' }, 'run')).toBeNull();
+  });
+
   it('masks a secret in the traced command', () => {
     // Built at run time so no key-shaped literal sits in the source.
     const body = 'q'.repeat(36);

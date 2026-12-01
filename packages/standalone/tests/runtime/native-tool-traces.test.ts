@@ -64,6 +64,64 @@ describe('native tool trace assembly', () => {
     expect(rows.every((row) => row.execution_status === 'completed')).toBe(true);
   });
 
+  it('records ACP native reads and effects, and leaves the bridged MCP trace to its executor', async () => {
+    const { db, surface } = fixture();
+    try {
+      const run = await beginModelRun(db as unknown as DatabaseInstance, { model_id: 'fixture' });
+      const observer = surface.createNativeEffectObserver(run.model_run_id);
+      const boundary = new NativeEffectReplayBoundary(observer);
+      for (const tool of [
+        'view_file',
+        'list_dir',
+        'find_by_name',
+        'grep_search',
+        'search_web',
+        'invoke_subagent',
+        'mcp_mama_code_act',
+      ]) {
+        boundary.started(tool, { nativeToolUseId: tool });
+        boundary.settled(tool, tool, false);
+      }
+      const original = new Error('disconnected');
+      expect(boundary.failure(original, true)).toBe(original);
+      const writes = [
+        'write_to_file',
+        'run_command',
+        'replace_file_content',
+        'multi_replace_file_content',
+      ];
+      for (const tool of writes) {
+        const effect = new NativeEffectReplayBoundary(observer);
+        effect.started(tool, { nativeToolUseId: tool });
+        effect.settled(tool, tool, false, 'unknown');
+        expect(effect.failure(original, true)).toMatchObject({
+          code: 'MUTATION_OUTCOME_UNKNOWN',
+          retryable: false,
+        });
+      }
+      const rows = db
+        .prepare(
+          'SELECT tool_name, execution_status FROM tool_traces WHERE model_run_id = ? ORDER BY tool_name'
+        )
+        .all(run.model_run_id) as Array<{ tool_name: string; execution_status: string }>;
+      expect(rows.map((row) => row.tool_name)).toEqual(
+        [
+          'view_file',
+          'list_dir',
+          'find_by_name',
+          'grep_search',
+          'search_web',
+          'invoke_subagent',
+          ...writes,
+        ].sort()
+      );
+      for (const row of rows)
+        expect(row.execution_status).toBe(writes.includes(row.tool_name) ? 'unknown' : 'completed');
+    } finally {
+      db.close();
+    }
+  });
+
   it('persists paired owner and child observations with bounded redacted inputs and statuses', async () => {
     const { db, surface } = fixture();
     const home = mkdtempSync(join(tmpdir(), 'native-traces-'));

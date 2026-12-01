@@ -21,8 +21,11 @@ const NATIVE_EFFECT_NAMES = new Set([
   'commandexecution',
   'filechange',
   'execute_command',
+  'run_command',
   'write_to_file',
   'replace_in_file',
+  'replace_file_content',
+  'multi_replace_file_content',
 ]);
 
 /**
@@ -39,6 +42,7 @@ const DELEGATION_NAMES = new Set([
   'agent',
   'task',
   'spawn_agent',
+  'invoke_subagent',
   'collabagenttoolcall',
   'send_input',
   'resume_agent',
@@ -47,7 +51,19 @@ export function isDelegationToolName(name: string): boolean {
   return DELEGATION_NAMES.has(name.toLowerCase());
 }
 
-const NATIVE_READ_NAMES = new Set(['read', 'glob', 'grep', 'webfetch', 'websearch', 'web_search']);
+const NATIVE_READ_NAMES = new Set([
+  'read',
+  'glob',
+  'grep',
+  'webfetch',
+  'websearch',
+  'web_search',
+  'view_file',
+  'list_dir',
+  'find_by_name',
+  'grep_search',
+  'search_web',
+]);
 
 /**
  * A Codex app call (the account's connectors), named `codex_apps:<tool>` by the driver. A write

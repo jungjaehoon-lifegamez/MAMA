@@ -26,6 +26,7 @@ const SHELL_TOOLS = new Set([
   'shell_command',
   'exec_command',
   'execute_command',
+  'run_command',
 ]);
 
 // A command word: at the start, after a line break, a separator or an opening quote (Codex sends a shell call as
@@ -55,8 +56,7 @@ const SENDS_DATA = [
   /\brequests\.(?:post|put|patch)\b|\bmethod\s*[:=]\s*['"](?:POST|PUT|PATCH)['"]|\burlopen\([^)]*,\s*data/,
 ];
 
-function commandText(input: Record<string, unknown>): string | null {
-  const command = input.command;
+function commandText(command: unknown): string | null {
   if (typeof command === 'string') return command;
   // argv elements stay apart, so the script of `bash -lc '...'` starts a command of its own.
   if (Array.isArray(command)) return command.map(String).join('\n');
@@ -92,7 +92,7 @@ export function outboundAttempt(
     };
   }
   if (!SHELL_TOOLS.has(name.toLowerCase())) return null;
-  const command = commandText(input);
+  const command = commandText(name.toLowerCase() === 'run_command' ? input.CommandLine : input.command);
   if (command === null || !NETWORK.some((pattern) => pattern.test(command))) return null;
   const sendsData = SENDS_DATA.some((pattern) => pattern.test(command));
   return {
