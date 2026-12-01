@@ -261,6 +261,10 @@ export class AntigravityModelRunner implements IModelRunner {
       this.count++;
       try {
         if (this.stopped) throw new Error('Antigravity runner stopped');
+        if ((options.runTokenBudget ?? 0) > 0)
+          throw new Error(
+            'Antigravity reports token totals at completion and cannot enforce a per-turn token budget'
+          );
         if (options.restrictedReadRoots)
           throw new Error('Antigravity ACP does not support per-prompt restricted read roots');
         return await this.run(content, callbacks, options, policy, start);

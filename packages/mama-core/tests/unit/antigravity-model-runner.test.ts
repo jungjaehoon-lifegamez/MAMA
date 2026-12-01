@@ -91,6 +91,14 @@ afterEach(async () => {
 });
 
 describe('Antigravity ACP model runner', () => {
+  it('refuses an unenforceable token budget before dispatch', async () => {
+    const onInputDispatch = vi.fn();
+    await expect(
+      runner().prompt('bounded', { onInputDispatch }, { runTokenBudget: 1 })
+    ).rejects.toThrow('token budget');
+    expect(onInputDispatch).not.toHaveBeenCalled();
+  });
+
   it('binds the caller ID before write; only the final RPC acknowledges this turn', async () => {
     const value = runner();
     const events: string[] = [];
