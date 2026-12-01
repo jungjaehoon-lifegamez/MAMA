@@ -11,6 +11,9 @@ function object(value: unknown): value is ObjectValue {
 export interface AntigravityAcpOptions {
   command: string;
   cwd: string;
+  agent?: string;
+  appDataDir?: string;
+  geminiDir?: string;
   env: NodeJS.ProcessEnv;
   requestTimeoutMs: number;
   onUpdate(params: ObjectValue): void;
@@ -20,7 +23,15 @@ export interface AntigravityAcpOptions {
 export function connectAntigravityAcp(options: AntigravityAcpOptions) {
   const child = spawn(
     options.command,
-    ['acp', '--sandbox', '--disable-telemetry', '--include-default-customizations=false'],
+    [
+      'acp',
+      '--sandbox',
+      '--disable-telemetry',
+      '--include-default-customizations=false',
+      ...(options.agent ? ['--agent', options.agent] : []),
+      ...(options.appDataDir ? ['--app-data-dir', options.appDataDir] : []),
+      ...(options.geminiDir ? ['--gemini-dir', options.geminiDir] : []),
+    ],
     {
       cwd: options.cwd,
       env: options.env,
