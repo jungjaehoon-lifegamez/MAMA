@@ -87,7 +87,8 @@ export function prepareAntigravityIsolation(options: AntigravityIsolationOptions
     'write_to_file',
     'replace_file_content',
     'multi_replace_file_content',
-    'run_command',
+    // agy 1.5.20/21's macOS shell profile did not enforce the configured product read denies.
+    // Grant shell only through a host-enforced boundary.
     ...(options.webSearch ? ['search_web'] : []),
   ];
   const agent = [

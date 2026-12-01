@@ -60,7 +60,7 @@ describe('managed Antigravity isolation', () => {
     expect(readFileSync(profile, 'utf8')).toContain('  - search_web\n');
     expect(prepare(false).policyFingerprint).not.toBe(policyFingerprint);
     expect(readFileSync(profile, 'utf8')).not.toContain('search_web');
-    expect(readFileSync(profile, 'utf8')).toContain('  - run_command\n');
+    expect(readFileSync(profile, 'utf8')).not.toContain('  - run_command\n');
   });
   it('preserves and reports a workspace customization that could replace the managed agent', () => {
     const directory = join(workspace, '_agent');
