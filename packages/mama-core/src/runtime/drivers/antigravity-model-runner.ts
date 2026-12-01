@@ -47,6 +47,7 @@ export interface AntigravityRunnerOptions {
   settingsPath?: string;
   /** Consumer fingerprint of the effective native policy, including the named agent's tool grants. */
   launchPolicyFingerprint?: string;
+  effort?: string;
   sessionMode?: 'default' | 'accept-edits' | 'plan';
   appDataDir?: string;
   geminiDir?: string;
@@ -165,6 +166,23 @@ async function openSession(
   if (model && object(state?.models)?.currentModelId !== model) {
     await client.request('session/set_model', { sessionId, modelId: model });
   }
+  if (config.effort) {
+    const updated = object(
+      await client.request('session/set_config_option', {
+        sessionId,
+        configId: 'thought_level',
+        value: config.effort,
+      })
+    );
+    if (
+      !Array.isArray(updated?.configOptions) ||
+      !updated.configOptions.some(
+        (item) =>
+          object(item)?.id === 'thought_level' && object(item)?.currentValue === config.effort
+      )
+    )
+      throw new Error('Antigravity did not apply the requested thinking level: ' + config.effort);
+  }
   if (config.sessionMode && object(state?.modes)?.currentModeId !== config.sessionMode) {
     await client.request('session/set_mode', { sessionId, modeId: config.sessionMode });
   }
@@ -217,6 +235,7 @@ export class AntigravityModelRunner implements IModelRunner {
           this.config.settingsPath,
           this.config.launchPolicyFingerprint,
           this.config.sessionMode,
+          this.config.effort,
           this.config.appDataDir,
           this.config.geminiDir,
         ])

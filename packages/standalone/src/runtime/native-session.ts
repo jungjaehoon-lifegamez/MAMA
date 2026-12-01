@@ -392,6 +392,7 @@ function createDriver(
       launchPolicyFingerprint: JSON.stringify([isolation.policyFingerprint, mcpConfig]),
       agent: isolation.agent,
       sessionMode: 'accept-edits',
+      effort: nativeOptions.effort,
       workspaceDir: options.workspaceDir,
       registryDir: join(isolation.home, 'sessions'),
       requestTimeoutMs: options.timeout,

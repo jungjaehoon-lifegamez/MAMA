@@ -28,7 +28,7 @@ let respond: Respond;
 const sessionParams: Params[] = [];
 const cancels: string[] = [];
 
-function runner(sessionMode?: 'default' | 'accept-edits') {
+function runner(sessionMode?: 'default' | 'accept-edits', effort?: string) {
   const value = new AntigravityModelRunner({
     command: 'agy',
     workspaceDir: cwd,
@@ -38,6 +38,7 @@ function runner(sessionMode?: 'default' | 'accept-edits') {
     systemPrompt: 'system',
     model: 'chosen',
     sessionMode,
+    effort,
   });
   handles.push(value);
   return value;
@@ -74,6 +75,8 @@ beforeEach(() => {
         return {};
       }
       if (method === 'session/new') return { sessionId: 'thread-' + ++serial };
+      if (method === 'session/set_config_option')
+        return { configOptions: [{ id: 'thought_level', currentValue: 'medium' }] };
       if (method === 'session/set_model' || method === 'session/set_mode') return {};
       throw new Error('Unexpected request ' + method);
     },
@@ -91,6 +94,14 @@ afterEach(async () => {
 });
 
 describe('Antigravity ACP model runner', () => {
+  it('rejects an unconfirmed thinking level before sending the prompt', async () => {
+    const onInputDispatch = vi.fn();
+    await expect(runner(undefined, 'high').prompt('work', { onInputDispatch })).rejects.toThrow(
+      'thinking level'
+    );
+    expect(onInputDispatch).not.toHaveBeenCalled();
+  });
+
   it('refuses an unenforceable token budget before dispatch', async () => {
     const onInputDispatch = vi.fn();
     await expect(
