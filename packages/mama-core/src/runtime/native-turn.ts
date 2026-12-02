@@ -904,6 +904,9 @@ export class NativeSessionRunner<TToolContext extends HostExecutionContext = Hos
     if (!entry) throw new Error('Native tool caller has no matching active turn');
     const [sessionKey, context] = entry;
     if (caller.agent_id !== undefined) {
+      if (this.host.backend === 'antigravity' && !this.host.agent.supportsNativeSubagents) {
+        throw new Error('Antigravity did not attest this child to the active turn');
+      }
       const owners = this.callerChildOwners.get(sessionKey);
       const owner = owners?.turns.get(caller.agent_id);
       if (owner !== undefined && owner !== context.callerTurnId) {
@@ -945,7 +948,7 @@ export class NativeSessionRunner<TToolContext extends HostExecutionContext = Hos
     outcome: Parameters<SubagentBridge['release']>[0]
   ): Promise<void> {
     // Dynamic-tool children are settled by their native driver's own terminal events.
-    if (!context || this.host.backend !== 'claude') return;
+    if (!context || this.host.backend === 'codex') return;
     context.runFinished = true;
     await Promise.allSettled(context.callerCalls);
     await Promise.all(
@@ -1101,7 +1104,7 @@ export class NativeSessionRunner<TToolContext extends HostExecutionContext = Hos
       onInputDispatch: (input) => {
         if (ownedSubagentRunContext) ownedSubagentRunContext.nativeSessionId = input.sessionId;
         if (
-          host.backend === 'claude' &&
+          host.backend !== 'codex' &&
           this.callerChildOwners.get(channelKey)?.nativeSessionId !== input.sessionId
         ) {
           this.callerChildOwners.set(channelKey, {
@@ -1150,7 +1153,7 @@ export class NativeSessionRunner<TToolContext extends HostExecutionContext = Hos
     // Claude PersistentCLI: process alive -> CONTINUE (stdin message), process dead -> NEW.
     // Codex: durable runtime session alive -> CONTINUE, missing -> NEW.
     const isCodex = host.backend === 'codex';
-    const isDurableRuntime = isCodex;
+    const isDurableRuntime = isCodex || host.backend === 'antigravity';
     const tracksSessionPolicy = isDurableRuntime || host.backend === 'claude';
     // --tools is part of the spawned surface: a different grant on the same session
     // must respawn the process instead of inheriting a stale tool list.
@@ -1261,7 +1264,7 @@ export class NativeSessionRunner<TToolContext extends HostExecutionContext = Hos
                 : {}),
             })
           : undefined;
-      if ((hostToolBridge && isCodex) || host.backend === 'claude') {
+      if (hostToolBridge || !isCodex) {
         // A child can be announced during this run and outlive it, so what its authority
         // needs is recorded now, per session key, and dropped when nothing needs it.
         // A previous run's context object stays referenced by ITS still-live children, so

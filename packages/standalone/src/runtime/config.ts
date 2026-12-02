@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join, resolve } from 'node:path';
 import * as yaml from 'js-yaml';
 
-export type RuntimeBackend = 'claude' | 'codex';
+export type RuntimeBackend = import('@jungjaehoon/mama-core/runtime/drivers/types').BackendType;
 export type RuntimeEffort = 'low' | 'medium' | 'high' | 'max' | 'xhigh';
 export type RuntimeSandbox = 'read-only' | 'workspace-write' | 'danger-full-access';
 

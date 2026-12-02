@@ -61,12 +61,12 @@ export type UpdateRequestResult =
  */
 export function hostCommand(
   message: Pick<TelegramMessage, 'text' | 'entities'>,
-  botUsername: () => string
+  botUsername: () => string | undefined
 ): TelegramHostCommand | 'other_bot' | null {
   const first = message.entities?.[0];
   if (!message.text || first?.type !== 'bot_command' || first.offset !== 0) return null;
   const [name, addressee] = message.text.slice(1, first.length).split('@', 2);
-  if (addressee !== undefined && addressee.toLowerCase() !== botUsername().toLowerCase())
+  if (addressee !== undefined && addressee.toLowerCase() !== botUsername()?.toLowerCase())
     return 'other_bot';
   const command = name.toLowerCase();
   return TELEGRAM_HOST_COMMANDS.some((entry) => entry.command === command)

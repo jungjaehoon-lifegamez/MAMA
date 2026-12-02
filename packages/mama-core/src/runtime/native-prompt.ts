@@ -238,6 +238,10 @@ export async function runNativePrompt<TToolContext extends HostExecutionContext>
           nativeEffects.started(name, input);
           ext?.onToolUse?.(name, input);
         },
+        onToolInputUpdate: (name: string, input: Record<string, unknown>) => {
+          nativeEffects.inputUpdated(name, input);
+          ext?.onToolInputUpdate?.(name, input);
+        },
         onToolComplete: (
           name: string,
           toolUseId: string,
@@ -547,7 +551,7 @@ export async function runNativePrompt<TToolContext extends HostExecutionContext>
         const canRecoverSession =
           error instanceof NativeSessionUnavailableError ||
           (isCodex && isCodexPolicyMismatch) ||
-          (!isCodex &&
+          (host.backend === 'claude' &&
             (isSessionNotFound || isSessionInUse || isPromptTooLong || isCorruptTranscript));
         const nativeFailure = nativeEffects.failure(error, canRecoverSession);
         if (nativeFailure !== error) {

@@ -122,13 +122,59 @@ function resultContent(name: string, result: ActionResult): ToolResult {
   );
 }
 
-async function callTool(client: Client, params: Record<string, unknown>): Promise<ToolResult> {
+type McpBackend = 'claude' | 'antigravity';
+
+function antigravityCaller(value: unknown): NativeToolCaller {
+  const meta = value as Record<string, unknown> | null;
+  const root = meta?.['antigravity.google/root_conversation_id'];
+  const conversation = meta?.['antigravity.google/conversation_id'];
+  const token = meta?.progressToken;
+  if (
+    typeof root !== 'string' ||
+    !root ||
+    typeof conversation !== 'string' ||
+    !conversation ||
+    typeof token !== 'string' ||
+    !token
+  )
+    throw new Error('Antigravity MCP caller metadata missing');
+  // progressToken identifies this MCP request. It is not the ACP tool call or turn ID.
+  return {
+    session_id: root,
+    tool_use_id: token,
+    ...(conversation === root ? {} : { agent_id: conversation }),
+  };
+}
+
+async function callTool(
+  client: Client,
+  params: Record<string, unknown>,
+  backend: McpBackend
+): Promise<ToolResult> {
   const name = params.name;
   if (typeof name !== 'string' || name.length === 0) {
     return textResult({ success: false, error: 'missing tool name' }, true);
   }
   try {
     const input = params.arguments ?? {};
+    if (backend === 'antigravity') {
+      if (
+        name !== CODE_ACT_CONTRACT.name ||
+        !input ||
+        typeof input !== 'object' ||
+        Array.isArray(input) ||
+        Object.hasOwn(input, CLAUDE_CALLER_FIELD)
+      )
+        throw new Error('Invalid Antigravity action call');
+      return resultContent(
+        name,
+        await client.call({
+          action: name,
+          input,
+          session: { nativeCaller: antigravityCaller(params._meta) },
+        })
+      );
+    }
     if (
       input &&
       typeof input === 'object' &&
@@ -166,7 +212,7 @@ async function callTool(client: Client, params: Record<string, unknown>): Promis
  */
 export async function handleRequest(
   request: JsonRpcRequest,
-  deps: { client: Client; allowedActions?: readonly string[] }
+  deps: { client: Client; backend?: McpBackend; allowedActions?: readonly string[] }
 ): Promise<JsonRpcResponse | null> {
   const id = request.id ?? 0;
   const reply = (result: unknown): JsonRpcResponse => ({ jsonrpc: '2.0', id, result });
@@ -194,7 +240,7 @@ export async function handleRequest(
         ],
       });
     case 'tools/call':
-      return reply(await callTool(deps.client, request.params ?? {}));
+      return reply(await callTool(deps.client, request.params ?? {}, deps.backend ?? 'claude'));
     case 'resources/list':
       return reply({ resources: [] });
     case 'prompts/list':
@@ -210,7 +256,8 @@ export async function handleRequest(
 }
 
 export function runStdioMcpServer(
-  streams: { input?: Readable; output?: Writable } = {}
+  streams: { input?: Readable; output?: Writable } = {},
+  backend: McpBackend = 'claude'
 ): readline.Interface {
   const home = mamaHome();
   const output = streams.output ?? process.stdout;
@@ -231,6 +278,7 @@ export function runStdioMcpServer(
     }
     void handleRequest(request, {
       client: runtimeClient(home),
+      backend,
       allowedActions:
         process.env.MAMA_ALLOWED_ACTIONS === undefined
           ? undefined
@@ -252,7 +300,7 @@ export function runStdioMcpServer(
 
 if (require.main === module) {
   try {
-    runStdioMcpServer();
+    runStdioMcpServer({}, process.argv[2] === '--antigravity' ? 'antigravity' : 'claude');
   } catch (error) {
     log(`fatal: ${error instanceof Error ? error.message : String(error)}`);
     process.exit(1);

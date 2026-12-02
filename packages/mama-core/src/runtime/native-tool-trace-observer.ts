@@ -49,6 +49,18 @@ export function createNativeToolTraceObserver(
         created_at: call.startedAt,
       }).catch(failed);
     },
+    inputUpdated(_name, input) {
+      const call =
+        typeof input.nativeToolUseId === 'string' ? calls.get(input.nativeToolUseId) : undefined;
+      if (!call || call.settled) return;
+      try {
+        adapter
+          .prepare('UPDATE tool_traces SET input_summary = ? WHERE trace_id = ?')
+          .run(traceSummary(input), call.traceId);
+      } catch {
+        failed();
+      }
+    },
     settled(_name, callId, isError, outcome) {
       settle(callId, outcome ?? (isError ? 'failed' : 'completed'));
     },

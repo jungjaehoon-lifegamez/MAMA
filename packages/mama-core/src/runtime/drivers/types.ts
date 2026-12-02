@@ -40,12 +40,19 @@ export type HostToolJsonValue =
   | HostToolJsonValue[]
   | { [key: string]: HostToolJsonValue };
 
-export type BackendType = 'claude' | 'codex';
+export type BackendType = 'claude' | 'codex' | 'antigravity';
 
-/** Native acknowledgement only: neither model completion nor an effect receipt. */
+/** Evidence the backend received this input. External effects have separate receipts. */
 export type NativeInputReceipt =
   | { backend: 'codex'; sessionId: string; turnId: string }
-  | { backend: 'claude'; sessionId: string; inputId: string };
+  | { backend: 'claude'; sessionId: string; inputId: string }
+  /** ACP v1 echoes the caller's JSON-RPC id on the prompt response, at turn end. */
+  | {
+      backend: 'antigravity';
+      sessionId: string;
+      inputId: string;
+      acknowledgement: 'prompt_response';
+    };
 
 /** The caller's stable invocation ID and native address, recorded before transport write. */
 export interface NativeInputDispatch {
@@ -164,10 +171,12 @@ export class ClaudeToolStreamProtocolError extends Error {
 export interface PromptCallbacks {
   /** Must complete before the driver writes this input to the native transport. */
   onInputDispatch?: (input: NativeInputDispatch) => void;
-  /** Emitted from the native input acknowledgement, before its final result. */
+  /** Emitted when native receipt evidence arrives. ACP v1 supplies it in the final prompt response. */
   onAccepted?: (receipt: NativeInputReceipt) => void;
   onDelta?: (text: string) => void;
   onToolUse?: (name: string, input: Record<string, unknown>) => void;
+  /** More precise native arguments for an already observed tool invocation. */
+  onToolInputUpdate?: (name: string, input: Record<string, unknown>) => void;
   /** unknown means the child ended without a matching tool result. */
   onToolComplete?: (tool: string, toolUseId: string, isError: boolean, outcome?: 'unknown') => void;
   /**

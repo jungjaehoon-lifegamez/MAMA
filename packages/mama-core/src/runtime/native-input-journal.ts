@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { canonicalizeJSON } from '../canonicalize.js';
 import type { DatabaseAdapter } from '../db-manager.js';
-import type { NativeInputDispatch, NativeInputReceipt } from './drivers/types.js';
+import type { BackendType, NativeInputDispatch, NativeInputReceipt } from './drivers/types.js';
 import type { NativeTurnResult } from './native-turn.js';
 import type { StimulusKind } from './mailbox.js';
 
@@ -90,13 +90,13 @@ export interface NativeDeliveryRecord {
   error: string | null;
 }
 
-function address(
-  value: unknown
-): asserts value is { backend: 'claude' | 'codex'; sessionId: string } {
+function address(value: unknown): asserts value is { backend: BackendType; sessionId: string } {
   if (
     !value ||
     typeof value !== 'object' ||
-    !['claude', 'codex'].includes(String((value as { backend?: unknown }).backend)) ||
+    !['claude', 'codex', 'antigravity'].includes(
+      String((value as { backend?: unknown }).backend)
+    ) ||
     typeof (value as { sessionId?: unknown }).sessionId !== 'string' ||
     !(value as { sessionId: string }).sessionId.trim()
   ) {
@@ -106,6 +106,16 @@ function address(
 function required(value: unknown): asserts value is string {
   if (typeof value !== 'string' || !value.trim()) {
     throw new Error('Native input identity is required');
+  }
+}
+
+function validateReceipt(
+  receipt: NativeInputReceipt | null
+): asserts receipt is NativeInputReceipt {
+  address(receipt);
+  required(receipt.backend === 'codex' ? receipt.turnId : receipt.inputId);
+  if (receipt.backend === 'antigravity' && receipt.acknowledgement !== 'prompt_response') {
+    throw new Error('Antigravity input requires a correlated ACP prompt response');
   }
 }
 
@@ -167,8 +177,7 @@ export class NativeInputJournal {
       required(dispatch.inputId);
     }
     if (row.receipt_json !== null) {
-      address(receipt);
-      required(receipt.backend === 'claude' ? receipt.inputId : receipt.turnId);
+      validateReceipt(receipt);
     }
     if (dispatch && dispatch.inputId !== row.invocation_id) {
       throw new Error('Stored native input identity mismatch');
@@ -178,7 +187,7 @@ export class NativeInputJournal {
       (!dispatch ||
         receipt.backend !== dispatch.backend ||
         receipt.sessionId !== dispatch.sessionId ||
-        (receipt.backend === 'claude' && receipt.inputId !== row.invocation_id))
+        (receipt.backend !== 'codex' && receipt.inputId !== row.invocation_id))
     ) {
       throw new Error('Stored native receipt identity mismatch');
     }
@@ -203,8 +212,7 @@ export class NativeInputJournal {
     principalId: string,
     options: { afterId?: number; limit?: number } = {}
   ): { inputIds: number[]; nextCursor: number | null } {
-    address(receipt);
-    required(receipt.backend === 'codex' ? receipt.turnId : receipt.inputId);
+    validateReceipt(receipt);
     required(principalId);
     const afterId = options.afterId ?? 0;
     const limit = options.limit ?? 25;
@@ -288,8 +296,7 @@ export class NativeInputJournal {
     receipt: NativeInputReceipt,
     principalId: string
   ): NativeTurnResultRecord | null {
-    address(receipt);
-    required(receipt.backend === 'codex' ? receipt.turnId : receipt.inputId);
+    validateReceipt(receipt);
     required(principalId);
     const row = this.db
       .prepare(
@@ -350,15 +357,14 @@ export class NativeInputJournal {
   }
 
   accept(inputId: number, value: NativeInputReceipt): void {
-    address(value);
-    required(value.backend === 'claude' ? value.inputId : value.turnId);
+    validateReceipt(value);
     this.db.transaction(() => {
       const record = this.get(inputId);
       if (
         !record?.dispatch ||
         record.dispatch.backend !== value.backend ||
         record.dispatch.sessionId !== value.sessionId ||
-        (value.backend === 'claude' && value.inputId !== record.invocationId)
+        (value.backend !== 'codex' && value.inputId !== record.invocationId)
       ) {
         throw new Error('Native receipt does not match the dispatched input');
       }

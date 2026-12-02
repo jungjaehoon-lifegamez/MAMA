@@ -48,7 +48,13 @@ import {
   projectClaudeNativeTools,
   type ClaudeToolRole,
 } from '../agent/claude-native-tool-policy.js';
-import { ensureMamaMcpConfig } from '../cli/runtime/action-mcp-config.js';
+import { AntigravityModelRunner } from '@jungjaehoon/mama-core/runtime/drivers/antigravity-model-runner';
+import {
+  prepareAntigravityIsolation,
+  writeAntigravityActionServer,
+  antigravityActionPermission,
+} from './antigravity-isolation.js';
+import { ensureMamaMcpConfig, resolveActionServerPath } from '../cli/runtime/action-mcp-config.js';
 import {
   ensureClaudeCallerHook,
   type SandboxNetworkProxy,
@@ -240,7 +246,7 @@ function driverOptions(
   }
   return {
     backend: options.backend,
-    command: findExecutable(options.backend),
+    command: findExecutable(options.backend === 'antigravity' ? 'agy' : options.backend),
     ...(options.principal !== undefined && options.backend === 'claude' && configDir !== undefined
       ? { beforeSpawn: () => removePersonalClaudeEmail(configDir) }
       : {}),
@@ -297,7 +303,9 @@ function driverOptions(
             ? {}
             : { authSourcePath: options.codexAuthSourcePath }),
         }
-      : { permissionMode: 'dontAsk' as const }),
+      : options.backend === 'claude'
+        ? { permissionMode: 'dontAsk' as const }
+        : {}),
     requestTimeout: options.timeout,
     ...(options.maxTurnMs === undefined ? {} : { requestMaxMs: options.maxTurnMs }),
     effort: options.effort ?? 'medium',
@@ -357,6 +365,42 @@ function createDriver(
   webTools: boolean
 ): IModelRunner {
   if (!nativeOptions.command) throw new Error(`${options.backend} is missing from the host PATH`);
+  if (options.backend === 'antigravity') {
+    const isolation = prepareAntigravityIsolation({
+      runtimeRoot: options.runtimeRoot,
+      workspaceDir: options.workspaceDir,
+      deniedReadPaths: nativeOptions.deniedReadPaths,
+      webSearch: webTools,
+      env: nativeOptions.processEnv,
+    });
+    const env = {
+      MAMA_HOME: options.runtimeRoot,
+      ...(options.socketPath ? { MAMA_SOCKET_PATH: options.socketPath } : {}),
+      ...(options.credentialPath ? { MAMA_SESSION_CREDENTIAL_PATH: options.credentialPath } : {}),
+      ...(options.journalPath ? { MAMA_CLIENT_JOURNAL_PATH: options.journalPath } : {}),
+    };
+    const mcpConfig = writeAntigravityActionServer(
+      isolation.home,
+      options.mcpServerPath ?? resolveActionServerPath(),
+      env
+    );
+    return new AntigravityModelRunner({
+      command: nativeOptions.command,
+      model: options.model,
+      processEnv: isolation.processEnv,
+      settingsPath: isolation.settingsPath,
+      launchPolicyFingerprint: JSON.stringify([isolation.policyFingerprint, mcpConfig]),
+      agent: isolation.agent,
+      sessionMode: 'accept-edits',
+      effort: nativeOptions.effort,
+      workspaceDir: options.workspaceDir,
+      registryDir: join(isolation.home, 'sessions'),
+      requestTimeoutMs: options.timeout,
+      requestMaxMs: options.maxTurnMs,
+      mcpServers: [],
+      choosePermission: antigravityActionPermission,
+    });
+  }
   if (options.backend === 'codex') {
     return new CodexRuntimeProcess({
       command: nativeOptions.command,

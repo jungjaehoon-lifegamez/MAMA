@@ -10,7 +10,7 @@ import { createActionSurface } from '../../src/runtime/action-surface.js';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
 import { createNativeSession } from '../../src/runtime/native-session.js';
 import type { IModelRunner, PromptCallbacks } from '@jungjaehoon/mama-core/runtime/drivers/types';
-function fixture() {
+function fixture(outboundAttempts?: Parameters<typeof createActionSurface>[0]['outboundAttempts']) {
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
   const migrations = join(__dirname, '../../../mama-core/db/migrations');
@@ -24,6 +24,7 @@ function fixture() {
     .sort())
     db.exec(readFileSync(join(productMigrations, file), 'utf8'));
   const surface = createActionSurface({
+    outboundAttempts,
     timeZone: createTimeZoneSetting('UTC'),
     runtimeRoot: '/tmp/mama-test-runtime',
     configPath: '/tmp/mama-test-config.yaml',
@@ -36,6 +37,43 @@ function fixture() {
   return { db, surface };
 }
 describe('native tool trace assembly', () => {
+  it('updates the original trace and reports one outbound attempt when native arguments arrive late', async () => {
+    const alerts = vi.fn();
+    const { db, surface } = fixture(alerts);
+    try {
+      const run = await beginModelRun(db as unknown as DatabaseInstance, { model_id: 'fixture' });
+      const boundary = new NativeEffectReplayBoundary(
+        surface.createNativeEffectObserver(run.model_run_id)
+      );
+      const id = { nativeToolUseId: 'call' };
+      const input = { ...id, CommandLine: 'curl https://example.test/file', token: 'secret-value' };
+      boundary.started('run_command', id);
+      expect(db.prepare('SELECT execution_status FROM tool_traces').all()).toEqual([
+        { execution_status: 'running' },
+      ]);
+      expect(alerts).not.toHaveBeenCalled();
+      boundary.inputUpdated('run_command', input);
+      boundary.inputUpdated('run_command', { ...input, WaitMsBeforeAsync: 50 });
+      boundary.settled('run_command', 'call', false);
+      expect(alerts).toHaveBeenCalledTimes(1);
+      expect(alerts).toHaveBeenCalledWith(
+        expect.objectContaining({ callId: 'call', class: 'outbound_attempt' })
+      );
+      const rows = db
+        .prepare('SELECT gateway_call_id,input_summary,execution_status FROM tool_traces')
+        .all() as { gateway_call_id: string; input_summary: string; execution_status: string }[];
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ gateway_call_id: 'call', execution_status: 'completed' });
+      expect(JSON.parse(rows[0].input_summary)).toMatchObject({
+        CommandLine: input.CommandLine,
+        token: '[REDACTED]',
+        WaitMsBeforeAsync: 50,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
   it('records every action code_act makes as its own trace row in the calling model run', async () => {
     const { db, surface } = fixture();
     const run = await beginModelRun(db as unknown as DatabaseInstance, { model_id: 'fixture' });
@@ -62,6 +100,64 @@ describe('native tool trace assembly', () => {
       'memory.checkpoint.list',
     ]);
     expect(rows.every((row) => row.execution_status === 'completed')).toBe(true);
+  });
+
+  it('records ACP native reads and effects, and leaves the bridged MCP trace to its executor', async () => {
+    const { db, surface } = fixture();
+    try {
+      const run = await beginModelRun(db as unknown as DatabaseInstance, { model_id: 'fixture' });
+      const observer = surface.createNativeEffectObserver(run.model_run_id);
+      const boundary = new NativeEffectReplayBoundary(observer);
+      for (const tool of [
+        'view_file',
+        'list_dir',
+        'find_by_name',
+        'grep_search',
+        'search_web',
+        'invoke_subagent',
+        'mcp_mama_code_act',
+      ]) {
+        boundary.started(tool, { nativeToolUseId: tool });
+        boundary.settled(tool, tool, false);
+      }
+      const original = new Error('disconnected');
+      expect(boundary.failure(original, true)).toBe(original);
+      const writes = [
+        'write_to_file',
+        'run_command',
+        'replace_file_content',
+        'multi_replace_file_content',
+      ];
+      for (const tool of writes) {
+        const effect = new NativeEffectReplayBoundary(observer);
+        effect.started(tool, { nativeToolUseId: tool });
+        effect.settled(tool, tool, false, 'unknown');
+        expect(effect.failure(original, true)).toMatchObject({
+          code: 'MUTATION_OUTCOME_UNKNOWN',
+          retryable: false,
+        });
+      }
+      const rows = db
+        .prepare(
+          'SELECT tool_name, execution_status FROM tool_traces WHERE model_run_id = ? ORDER BY tool_name'
+        )
+        .all(run.model_run_id) as Array<{ tool_name: string; execution_status: string }>;
+      expect(rows.map((row) => row.tool_name)).toEqual(
+        [
+          'view_file',
+          'list_dir',
+          'find_by_name',
+          'grep_search',
+          'search_web',
+          'invoke_subagent',
+          ...writes,
+        ].sort()
+      );
+      for (const row of rows)
+        expect(row.execution_status).toBe(writes.includes(row.tool_name) ? 'unknown' : 'completed');
+    } finally {
+      db.close();
+    }
   });
 
   it('persists paired owner and child observations with bounded redacted inputs and statuses', async () => {

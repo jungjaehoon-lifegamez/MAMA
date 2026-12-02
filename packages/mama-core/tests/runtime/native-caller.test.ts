@@ -7,23 +7,29 @@ import { SessionPool } from '../../src/runtime/session-pool.js';
 import type { HostExecutionContext, IModelRunner } from '../../src/runtime/drivers/types.js';
 
 describe('native caller attribution', () => {
-  it.each(['parent', 'child'])(
-    'preserves consumer-owned context fields for a %s tool caller',
-    async (callerKind) => {
+  it.each([
+    ['claude', 'parent'],
+    ['claude', 'child'],
+    ['antigravity', 'parent'],
+    ['antigravity', 'child'],
+  ] as const)(
+    'binds the %s runtime caller according to its %s authority',
+    async (backend, callerKind) => {
       const pool = new SessionPool();
       const marker = { queue: 'consumer-work' };
       let observed: unknown;
       let runCount = 0;
       const agent = {
-        backendType: 'claude',
+        backendType: backend,
+        supportsNativeSubagents: backend === 'claude',
         stop: async () => {},
         prompt: async (_text, callbacks) => {
           callbacks?.onInputDispatch?.({
-            backend: 'claude',
+            backend,
             sessionId: 'consumer-session',
             inputId: 'input',
           });
-          observed = await runner.withToolCaller(
+          const call = runner.withToolCaller(
             {
               session_id: 'consumer-session',
               tool_use_id: 'read-context',
@@ -31,6 +37,9 @@ describe('native caller attribution', () => {
             },
             async (context) => context.backgroundTasks
           );
+          if (backend === 'antigravity' && callerKind === 'child') {
+            await expect(call).rejects.toThrow('did not attest');
+          } else observed = await call;
           return {
             response: 'done',
             session_id: 'consumer-session',
@@ -40,7 +49,7 @@ describe('native caller attribution', () => {
       } as IModelRunner;
       const runner = createNativeSessionRunner({
         agent,
-        backend: 'claude',
+        backend,
         model: 'fixture',
         maxTurns: 10,
         isGatewayMode: false,
@@ -61,7 +70,9 @@ describe('native caller attribution', () => {
           sessionKey: 'consumer-lane',
           prepareAccess: async () => ({ grant: 'consumer' }),
         });
-        expect(observed).toBe(marker);
+        expect(observed).toBe(
+          backend === 'antigravity' && callerKind === 'child' ? undefined : marker
+        );
       } finally {
         pool.dispose();
       }

@@ -26,6 +26,7 @@ const SHELL_TOOLS = new Set([
   'shell_command',
   'exec_command',
   'execute_command',
+  'run_command',
 ]);
 
 // A command word: at the start, after a line break, a separator or an opening quote (Codex sends a shell call as
@@ -55,8 +56,7 @@ const SENDS_DATA = [
   /\brequests\.(?:post|put|patch)\b|\bmethod\s*[:=]\s*['"](?:POST|PUT|PATCH)['"]|\burlopen\([^)]*,\s*data/,
 ];
 
-function commandText(input: Record<string, unknown>): string | null {
-  const command = input.command;
+function commandText(command: unknown): string | null {
   if (typeof command === 'string') return command;
   // argv elements stay apart, so the script of `bash -lc '...'` starts a command of its own.
   if (Array.isArray(command)) return command.map(String).join('\n');
@@ -92,7 +92,9 @@ export function outboundAttempt(
     };
   }
   if (!SHELL_TOOLS.has(name.toLowerCase())) return null;
-  const command = commandText(input);
+  const command = commandText(
+    name.toLowerCase() === 'run_command' ? input.CommandLine : input.command
+  );
   if (command === null || !NETWORK.some((pattern) => pattern.test(command))) return null;
   const sendsData = SENDS_DATA.some((pattern) => pattern.test(command));
   return {
@@ -117,19 +119,26 @@ export function withOutboundAttempts(
   principal?: { principalId: string; ownerPrincipalId: string; ownerRole: boolean }
 ): NativeEffectObserver {
   const seen = new Set<string>();
+  function reportAttempt(name: string, input: Record<string, unknown>) {
+    const personal =
+      principal !== undefined && principal.principalId !== principal.ownerPrincipalId;
+    if (personal && !principal.ownerRole) return;
+    const event = outboundAttempt(name, input, modelRunId);
+    if (event === null) return;
+    if (event.callId !== null) {
+      if (seen.has(event.callId)) return;
+      seen.add(event.callId);
+    }
+    sink(personal ? { ...event, principalId: principal.principalId } : event);
+  }
   return {
     started(name, input) {
       inner.started(name, input);
-      const personal =
-        principal !== undefined && principal.principalId !== principal.ownerPrincipalId;
-      if (personal && !principal.ownerRole) return;
-      const event = outboundAttempt(name, input, modelRunId);
-      if (event === null) return;
-      if (event.callId !== null) {
-        if (seen.has(event.callId)) return;
-        seen.add(event.callId);
-      }
-      sink(personal ? { ...event, principalId: principal.principalId } : event);
+      reportAttempt(name, input);
+    },
+    inputUpdated(name, input) {
+      inner.inputUpdated?.(name, input);
+      reportAttempt(name, input);
     },
     settled: (name, toolUseId, isError, outcome) =>
       inner.settled(name, toolUseId, isError, outcome),

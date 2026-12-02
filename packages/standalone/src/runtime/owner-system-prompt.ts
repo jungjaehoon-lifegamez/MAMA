@@ -9,9 +9,10 @@ import { TELEGRAM_FORMAT_GUIDE } from '../gateways/telegram-format.js';
  * needs one (ownerHelpTopics); what a single turn needs arrives with that turn as its order.
  * Language, style and report content belong to the owner policy.
  */
-export type OwnerRuntimeBackend = 'claude' | 'codex';
+export type OwnerRuntimeBackend = import('./config.js').RuntimeBackend;
 
 const SUBAGENT_RUNTIME_RULES: Readonly<Record<OwnerRuntimeBackend, string>> = {
+  antigravity: 'Use native delegation only when requested and available for this turn.',
   codex:
     'Spawn a native subagent only when an order asks for one: use the direct spawn_agent tool call, never spawn_agent inside exec, and do not pass fork_turns: "none" (a child without the history fork has no host tools). Call wait_agent when your answer needs the result.',
   claude:
@@ -61,9 +62,9 @@ export function readableSourcesLine(families: readonly StoredSourceFamily[]): st
 }
 
 function toolUsageLines(backend: OwnerRuntimeBackend): string[] {
-  if (backend === 'claude')
+  if (backend !== 'codex')
     return [
-      '- Call every MAMA action inside mcp__mama__code_act, whose description lists each action by name and purpose. The code is the body of an async function; each action is an async function by its name, returns its data and throws its error when it fails. Several reads go together with Promise.all; return only the rows and fields the turn needs. For example:',
+      `- Call every MAMA action inside ${backend === 'claude' ? 'mcp__mama__code_act' : 'mcp_mama_code_act'}, whose description lists each action by name and purpose. The code is the body of an async function; each action is an async function by its name, returns its data and throws its error when it fails. Several reads go together with Promise.all; return only the rows and fields the turn needs. For example:`,
       '  const tasks = (await work.list({view: "items", text: "<asset or title words>"})).tasks;',
       '  return tasks.map((task) => [task.commitmentId, task.title, task.status, task.lastEventTime]);',
       '- Never return a whole list or board to find one item; return counts, titles or the matching rows.',

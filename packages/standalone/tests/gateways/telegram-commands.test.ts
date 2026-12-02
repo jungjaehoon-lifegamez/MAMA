@@ -139,6 +139,11 @@ describe('hostCommand', () => {
     expect(hostCommand(command('/whoami@Fixture_Bot'), name)).toBe('whoami');
   });
 
+  it('accepts unaddressed commands for a managed bot without a username', () => {
+    expect(hostCommand(command('/status'), () => undefined)).toBe('status');
+    expect(hostCommand(command('/status@other_bot'), () => undefined)).toBe('other_bot');
+  });
+
   it('leaves other bots, unknown commands and mid-text commands as messages', () => {
     expect(hostCommand(command('/status@other_bot'), name)).toBe('other_bot');
     expect(hostCommand(command('/report'), name)).toBeNull();
