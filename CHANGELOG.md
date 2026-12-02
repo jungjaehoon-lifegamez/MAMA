@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## mama-os [0.85.0] / core [8.12.0] / server [2.6.6] / plugin [2.5.5] - 2026-12-02
+
+Refresh production dependencies to address the dependency audit, including tar, sharp through
+Transformers.js, MCP SDK and Zod. Adapt backup and restore to tar 8 while retaining manifest and
+whole-file hard-link checks. The existing multilingual embedding model remains unchanged.
+
+Add the experimental Antigravity ACP runtime, durable receipts, restart recovery and tool traces.
+Production backend selection remains Claude/Codex until shell isolation and native child settlement
+are verified. This release does not switch an installation's backend.
+
 ## mama-os [0.84.0] / core [8.11.1] / server [2.6.5] / plugin [2.5.4] - 2026-11-23
 
 Each owner-role person can connect their own accounts and sources from their DM. A Chatwork or

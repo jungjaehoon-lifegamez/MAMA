@@ -5,7 +5,7 @@ import { listDecisionsInAdapter, suggestInAdapter } from '../../src/memory/api.j
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ensureMemoryScope } from '../../src/db-manager.js';
 import * as core from '../../src/index.js';
 import { NativeInputJournal } from '../../src/runtime/native-input-journal.js';
@@ -816,7 +816,14 @@ describe('principal record export and erasure', () => {
     db.prepare("UPDATE decisions SET erased_at=2, topic='fallbackneedle' WHERE id=?").run(
       ids.cited
     );
-    const result = await suggestInAdapter(db, 'fallbackneedle missingword', { format: 'json' });
+    // Exercise the unavailable-embedding branch even when the machine has a cached model.
+    vi.stubEnv('MAMA_FORCE_TIER_3', 'true');
+    let result;
+    try {
+      result = await suggestInAdapter(db, 'fallbackneedle missingword', { format: 'json' });
+    } finally {
+      vi.unstubAllEnvs();
+    }
     expect(result && typeof result === 'object' ? result.results.map((r) => r.id) : []).toContain(
       ids.uncited
     );

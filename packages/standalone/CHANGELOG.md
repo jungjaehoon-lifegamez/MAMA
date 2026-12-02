@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.85.0] - 2026-12-02
+
+### Added
+
+- Experimental Antigravity ACP owner-runtime integration with durable input receipts, session
+  recovery, action permissions and tool traces. Production configuration still accepts only Claude
+  and Codex: protected shell execution and native child settlement remain unverified.
+
+### Fixed
+
+- Update production dependencies, including tar 8.0.5 and patched image-processing dependencies.
+  Backups and restores consume tar's asynchronous entry bodies; hard-linked files remain separate
+  whole files in the archive. Managed Telegram bots without a username accept unaddressed commands.
+- Pin better-sqlite3 to 12.8.0: a 12.11.1 reader closing a shared database removed the WAL
+  while the core writer was still open, hiding later writes from separate readers.
+
 ## [0.84.0] - 2026-11-23
 
 ### Fixed

@@ -130,13 +130,11 @@ export async function readManifest(archive: string): Promise<BackupManifest> {
   let text = '';
   await tar.t({
     file: archive,
-    onReadEntry: (entry) => {
+    onReadEntry: async (entry) => {
       const isFirst = first === null;
       first ??= entry.path;
       if (isFirst && entry.path === 'manifest.json') {
-        entry.on('data', (chunk: Buffer) => (text += chunk.toString('utf8')));
-      } else {
-        entry.resume();
+        text = await entry.text();
       }
     },
   });

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.5] - 2026-12-02
+
+### Changed
+
+- Install mama-core 8.12.0 and MCP server 2.6.6 with refreshed production dependencies.
+
 ## [2.5.4] - 2026-11-23
 
 ### Changed

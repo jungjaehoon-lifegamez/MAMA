@@ -1,6 +1,6 @@
 {
   "name": "@jungjaehoon/mama-server",
-  "version": "2.6.5",
+  "version": "2.6.6",
   "description": "MAMA MCP Server - Memory-Augmented MCP Assistant for Claude Code & Desktop",
   "main": "src/server.js",
   "bin": {
@@ -40,10 +40,11 @@
   },
   "dependencies": {
     "@jungjaehoon/mama-core": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.0.1"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "better-sqlite3": "^12.8.0",
+    "better-sqlite3": "12.8.0",
     "vitest": "^1.0.0"
   },
   "files": [

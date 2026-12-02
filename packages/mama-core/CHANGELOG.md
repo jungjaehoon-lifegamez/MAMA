@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.12.0] - 2026-12-02
+
+### Added
+
+- Experimental Antigravity ACP runner with correlated prompt receipts, resumable sessions,
+  cancellation, thinking-level checks and native tool observations. Unsupported token budgets,
+  restricted read roots and native child agents are refused explicitly.
+
+### Changed
+
+- Upgrade Transformers.js to 4.3.2 (sharp 0.35.6, librsvg 2.63.4 in the lockfile), ONNX Runtime
+  and minimatch to patched releases. The embedding model and vector dimension remain unchanged.
+
 ## [8.11.1] - 2026-11-23
 
 ### Fixed

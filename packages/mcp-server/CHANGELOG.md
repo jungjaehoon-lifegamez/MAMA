@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.6] - 2026-12-02
+
+### Fixed
+
+- Publish with mama-core 8.12.0 and update the MCP SDK and Zod to patched versions.
+
 ## [2.6.5] - 2026-11-23
 
 ### Fixed
