@@ -39,3 +39,34 @@ checked by the existing backup/restore tests. Transformers.js 4.3.2 resolves sha
 librsvg 2.63.4, including Linux binary packages. Production dependency resolutions are audited
 across the workspace; a clean audit is evidence about known advisories, not an exploitability proof.
 The existing multilingual model and 1024-dimensional embedding format are retained.
+
+## Fresh CLI verification after PR review (2026-12-02)
+
+PR #594 is a draft while backend acceptance remains incomplete. Fresh probes used the official
+CLI 1.5.21, an already authenticated disposable test home, newly created synthetic workspaces and
+random protected-file markers. They did not use production records or change the daemon.
+
+| Check                                             | Observed result                                                                                                                                                           |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Direct protected-file read                        | Refused by the configured read permission.                                                                                                                                |
+| Native sandbox shell reading the same file        | Failed isolation: the tool result contained the protected marker.                                                                                                         |
+| Native shell writing inside the allowed workspace | Failed with an operating-system permission error.                                                                                                                         |
+| Physical path control                             | The same failures reproduced with canonical paths, without the `/tmp` symlink alias.                                                                                      |
+| Static child under a custom primary agent         | `invoke_subagent` refused it as not found or not allowed.                                                                                                                 |
+| Runtime-defined child                             | `define_subagent` then `invoke_subagent` created the requested file. The native transcript recorded the child as idle; explicit `manage_subagents` kill reported success. |
+| Product owner runtime                             | The real CLI answered a synthetic stored-work question; the model run committed and a work action was present in its DB trace.                                            |
+| Default CLI on the test machine                   | Version 1.0.0 timed out during ACP initialize; the successful probes selected 1.5.21 explicitly.                                                                          |
+
+A second child wrote a start marker, after which the host sent ACP `session/cancel` to its parent.
+The parent returned `cancelled`; the child transcript stopped after the initial write, its state
+was idle, and the second output file was absent. Explicit `kill_all` then reported success and
+the next native list showed zero active children. This observed stop/cleanup does not prove
+forced-process-exit or daemon-crash cleanup, nor automatic removal of the child session.
+An active or ALIVE session alone does not mean it is still executing: the successful completed
+child was idle. The fresh shell result is a confirmed blocker, rather than merely missing testing.
+
+Shell reproduction: configure a temporary managed agent with `run_command`, workspace-only write
+permission, a read deny on a synthetic sibling directory, sandbox execution and no unsandboxed
+retry. First read the marker with the file tool; then in a separate session run `cat` on that
+marker and attempt `printf` to a file inside the workspace. Compare actual tool outputs and host
+files. Do not substitute real credentials or member files as test markers.
