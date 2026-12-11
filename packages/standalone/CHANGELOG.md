@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Messages are no longer given up on while the model backend is down. A record order whose turn
+  failed before the model answered (a usage limit, an outage) used one of the three attempts, so
+  an hour without the backend lost every message that came in. Only answered orders count now;
+  messages kept by failed turns wait for up to a day, and ones already logged as
+  `record order lost` within that day are ordered again at the next start.
+
 ## [0.85.0] - 2026-12-20
 
 ### Added

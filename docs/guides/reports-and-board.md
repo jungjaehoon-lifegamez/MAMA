@@ -32,8 +32,10 @@ that change and, when the messages settle lasting knowledge, the project's wiki
 page. When nothing needs
 recording it says so with `work.no_update`. MAMA then checks the work ledger. If
 neither happened, the messages wait and are recorded together with the channel's
-next change, or on their own five minutes later. After three attempts the daemon
-log shows `record order lost`.
+next change, or on their own five minutes later. After three attempts the model
+answered without recording them, the daemon log shows `record order lost`. A turn
+that failed before the model answered, such as during a usage limit, is not an
+attempt; those messages keep waiting for up to a day.
 
 Messages more than six hours old when they arrive, such as a first collection's
 history, are stored but not delivered as live changes.
