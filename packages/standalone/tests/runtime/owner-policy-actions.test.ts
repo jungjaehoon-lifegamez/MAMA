@@ -395,6 +395,15 @@ describe('owner policy actions', () => {
         .all(id);
       expect(scopes).toEqual([{ kind: 'user', external_id: 'owner-test' }]);
     }
+    // A padded id answers with the id as given, whether the record is replaced or unknown.
+    for (const id of [` ${first.revisionId} `, ' mem_missing ']) {
+      expect(await call('memory.read:provenance', { memory_id: id })).toMatchObject({
+        memoryId: id,
+        status: 'unresolved',
+        reason: 'unknown_memory',
+        events: [],
+      });
+    }
     const record = await call('memory.read:record', { memory_id: second.revisionId });
     expect(JSON.stringify(record)).toContain('Shorten notices');
     const edges = database.adapter

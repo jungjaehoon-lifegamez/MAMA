@@ -61,7 +61,8 @@ export function currentMemoryReads(
         name === 'memory.read:record'
           ? { record: null }
           : {
-              memoryId: target,
+              // The id as given, as the scoped resolver echoes it.
+              memoryId: q.memory_id,
               status: 'unresolved',
               modelRunId: null,
               contextPacketId: null,
