@@ -377,7 +377,11 @@ describe('owner runtime assembly', () => {
   it('streams common Telegram progress through the owner mailbox', async () => {
     const home = mkdtempSync(join(tmpdir(), 'mama-owner-session-start-'));
     homes.push(home);
-    const progress = vi.fn(async (_ref: string, _text: string) => {});
+    // The turn stays open until the first progress edit lands (progress waits 3 s before its
+    // first send), so a slow runner cannot end the turn before it.
+    let shown!: () => void;
+    const firstProgress = new Promise<void>((resolve) => (shown = resolve));
+    const progress = vi.fn(async (_ref: string, _text: string) => shown());
     const runTurn = vi.fn<NonNullable<NativeSessionHandle['runTurn']>>(
       async (_content, request) => {
         request?.streamCallbacks?.onInputDispatch?.({
@@ -392,7 +396,7 @@ describe('owner runtime assembly', () => {
         });
         request?.streamCallbacks?.onCommentary?.('public progress note');
         request?.streamCallbacks?.onToolUse?.('memory.search', {});
-        await new Promise((resolve) => setTimeout(resolve, 3250));
+        await Promise.race([firstProgress, new Promise((resolve) => setTimeout(resolve, 9000))]);
         return { response: '[ack]', modelRunId: 'run-1' } as never;
       }
     );
@@ -429,13 +433,13 @@ describe('owner runtime assembly', () => {
             'telegram:-100:11',
             expect.stringContaining('Memory search')
           ),
-        { timeout: 5500 }
+        { timeout: 10_000 }
       );
       expect(progress.mock.calls[0][1]).toContain('public progress note');
     } finally {
       await owner.stop();
     }
-  }, 10000);
+  }, 15_000);
 
   it('starts a session with recent decisions, not the records that amend them', async () => {
     const home = mkdtempSync(join(tmpdir(), 'mama-owner-session-start-'));
