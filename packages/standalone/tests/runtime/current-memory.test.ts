@@ -34,4 +34,37 @@ describe('current memory reads', () => {
     expect(exec).toHaveBeenCalledWith({ history: 'all' }, context);
     expect(result).toMatchObject({ nodes: [{ kind: 'memory', id: 'mem_old' }] });
   });
+
+  it('answers as an unknown memory when the record is replaced during the scoped read', async () => {
+    let replaced = false;
+    const changing = {
+      prepare: () => ({ get: () => (replaced ? { hidden: 1 } : undefined), all: () => [] }),
+    } as unknown as DatabaseInstance;
+    const exec = vi.fn(async () => {
+      replaced = true;
+      return {
+        memoryId: ' mem_live ',
+        status: 'resolved',
+        events: [{ connector: 'chat', excerpt: 'source' }],
+      };
+    });
+    const wrapped = currentMemoryReads(changing, {
+      contract: { name: 'memory.read:provenance', summary: 'Provenance.' },
+      exec,
+    } as unknown as ActionRegistration);
+    const result = await wrapped.exec({ memory_id: ' mem_live ' }, { access: {} } as ActionContext);
+    expect(exec).toHaveBeenCalledOnce();
+    expect(result).toEqual({
+      memoryId: ' mem_live ',
+      status: 'unresolved',
+      modelRunId: null,
+      contextPacketId: null,
+      events: [],
+      unresolved: [],
+      supports: [],
+      memoryStatus: null,
+      retired: false,
+      reason: 'unknown_memory',
+    });
+  });
 });
