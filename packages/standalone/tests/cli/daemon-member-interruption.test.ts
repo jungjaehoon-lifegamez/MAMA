@@ -244,8 +244,16 @@ describe('P10.1 same-process personal DM interruption', () => {
       }),
     ]);
     expect(JSON.parse(f.chatRows()[0]!.metadata_json).deliveryVerified).toBe(true);
+    // The progress message may edit the placeholder first ("stopped"); the notice is the last
+    // edit, sent once, and recovery sends nothing more.
+    const edits = () => transport.editMessageText.mock.calls;
+    const notices = () => edits().filter((call) => String(call[2]).includes('was interrupted'));
+    expect(String(edits().at(-1)?.[2])).toContain('was interrupted');
+    expect(notices()).toHaveLength(1);
+    const before = edits().length;
     await f.daemon.gateway!.recoverPendingResponses();
-    expect(transport.editMessageText).toHaveBeenCalledTimes(1);
+    expect(edits()).toHaveLength(before);
+    expect(notices()).toHaveLength(1);
     expect(f.chatRows()).toHaveLength(1);
   });
 

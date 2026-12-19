@@ -369,15 +369,21 @@ describe('owner policy actions', () => {
       { summary: 'Actions need priority', reasoning: 'List actions first.\n' },
       { summary: 'Shorten notices', reasoning: 'List actions first.\nKeep notices brief.\n' },
     ]);
+    // Agents read current memory only: a replaced revision answers as unresolved, and the
+    // current one carries the owner message that produced it.
     for (const [id, sourceText] of [
-      [first.baseRevisionId, firstMessage],
-      [first.revisionId, firstMessage],
+      [first.baseRevisionId, null],
+      [first.revisionId, null],
       [second.revisionId, 'Always keep notices brief.'],
     ]) {
       const provenance = await call('memory.read:provenance', { memory_id: id });
-      expect(provenance.events).toEqual([
-        expect.objectContaining({ connector: 'chat', excerpt: sourceText }),
-      ]);
+      if (sourceText === null) {
+        expect(provenance).toMatchObject({ status: 'unresolved', events: [] });
+      } else {
+        expect(provenance.events).toEqual([
+          expect.objectContaining({ connector: 'chat', excerpt: sourceText }),
+        ]);
+      }
       const scopes = database.adapter
         .prepare(
           'SELECT s.kind, s.external_id FROM memory_scope_bindings b JOIN memory_scopes s ON s.id = b.scope_id WHERE b.memory_id = ?'
