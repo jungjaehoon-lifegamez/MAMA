@@ -110,6 +110,8 @@ import {
 } from '../api/personal-source-actions.js';
 import { createPersonalSourceStore } from './personal-source-store.js';
 
+import { currentMemoryReads } from './current-memory.js';
+
 const OWNER_ACTIONS = [
   'skill.list',
   'skill.read',
@@ -340,6 +342,7 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
     paths: options.skillPaths,
   });
   const core = coreActionRegistrations(options.knowledge, options.adapter, {
+    currentMemoryOnly: true,
     // The owner's checkpoint saves stay unscoped. A member's hand-off is personal,
     // irrespective of its shared read grants.
     checkpointScopes: (access) =>
@@ -407,7 +410,7 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
             options.adapter,
             options.ownerPrincipalId
           )
-        : registration
+        : currentMemoryReads(options.adapter, registration)
     );
   const reportSseClients = options.reportSseClients ?? new Set<ServerResponse>();
   const reportPorts = {

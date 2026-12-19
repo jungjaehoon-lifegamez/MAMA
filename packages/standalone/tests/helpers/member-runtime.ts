@@ -120,6 +120,7 @@ export async function fixture(
     nativeTools?: string;
     access: JudgmentAccess;
   }> = [];
+  const reviews: string[] = [];
   const stopped: string[] = [];
   let pendingAction: { action: string; input: unknown } | undefined;
   let actionResult: ActionResult | undefined;
@@ -271,6 +272,8 @@ export async function fixture(
             }
             throw new Error('fixture confirming turn failed');
           }
+          const review = callbacks?.reviewCompletion?.();
+          if (review) reviews.push(review);
           return {
             response:
               principal === 'owner' ? (deltaResponse ? '[ack]' : 'fixture answer') : memberResponse,
@@ -504,6 +507,7 @@ export async function fixture(
     home,
     root,
     turns,
+    reviews,
     stopped,
     reads,
     message,

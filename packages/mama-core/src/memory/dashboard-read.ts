@@ -112,7 +112,13 @@ export interface SavedTimelinePage {
 export async function readSavedTimeline(
   adapter: DatabaseAdapter,
   scopes: readonly ReadScope[],
-  options: { since?: number; until?: number; cursor?: string; limit?: number } = {}
+  options: {
+    since?: number;
+    until?: number;
+    cursor?: string;
+    limit?: number;
+    currentOnly?: boolean;
+  } = {}
 ): Promise<SavedTimelinePage> {
   if (scopes.length === 0) {
     return { records: [], nextCursor: null };
@@ -141,6 +147,7 @@ export async function readSavedTimeline(
                SELECT 1 FROM memory_scope_bindings msb
                WHERE msb.memory_id = d.id AND msb.scope_id IN (${placeholders})
              )
+         ${options.currentOnly ? "AND COALESCE(d.status,'active')='active' AND d.superseded_by IS NULL" : ''}
          ${options.since === undefined ? '' : 'AND d.created_at >= ?'}
          ${options.until === undefined ? '' : 'AND d.created_at < ?'}
          ${after === null ? '' : 'AND (d.created_at < ? OR (d.created_at = ? AND d.id < ?))'}

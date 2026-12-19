@@ -3,6 +3,7 @@ import {
   type NativeSessionHandle,
   type StimulusDelivery,
 } from '@jungjaehoon/mama-core/runtime/runtime';
+import { runWithProgress } from './telegram-progress.js';
 import type { NativeSessionRequest, NativeSession } from './native-session.js';
 import type { ReplayClockDelivery } from './stimulus-delivery.js';
 import { memberSessionKey } from './principal-access.js';
@@ -10,6 +11,7 @@ import { memberSessionKey } from './principal-access.js';
 interface SessionEntry {
   native: NativeSessionHandle & Partial<Pick<NativeSession, 'callAction'>>;
   delivery: ReplayClockDelivery;
+  onCommonProgress?: (ref: string, text: string) => Promise<void>;
 }
 
 /** A serial chain for one principal's complete deliveries and host changes. */
@@ -156,8 +158,26 @@ export function createPrincipalSessions(
       const principalId = (request as NativeSessionRequest & { principalId: string }).principalId;
       if (!canRun(principalId))
         throw new StimulusQuarantine('Queued input cancelled by host: member_erase');
-      const session = get(principalId).native;
+      const { native: session, onCommonProgress } = get(principalId);
       if (!session.runTurn) throw new Error(`Principal ${principalId} has no native turn port`);
+      const turn = request as NativeSessionRequest;
+      const ref = turn.sourceMessageRef;
+      if (
+        onCommonProgress &&
+        principalId === ownerPrincipalId &&
+        turn.source === 'owner_message' &&
+        turn.sessionKey === 'owner:runtime' &&
+        turn.replaySourceEndMs === undefined &&
+        ref &&
+        /^telegram:-[1-9]\d*:\d+$/.test(ref) &&
+        ref.split(':')[1] === turn.channelId
+      ) {
+        return runWithProgress(
+          turn,
+          (text) => onCommonProgress(ref, text),
+          (updated) => session.runTurn!(content, updated)
+        );
+      }
       return session.runTurn(content, request);
     },
     steer: (content, target, key) => {

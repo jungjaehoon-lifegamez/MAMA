@@ -119,6 +119,8 @@ export type RecallMemoryOptions = SearchQualityOptions & {
   kind?: MemoryKindFilter;
   scopes?: MemoryScopeRef[];
   includeProfile?: boolean;
+  /** Do not load predecessor summaries or traverse replacement chains for current-only consumers. */
+  currentOnly?: boolean;
   includeHistory?: boolean;
   skipGraphExpansion?: boolean;
   limit?: number;

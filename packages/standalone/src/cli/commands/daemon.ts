@@ -120,6 +120,7 @@ export interface DaemonLogger {
 }
 
 export interface DaemonGateway {
+  updateProgress?: TelegramGateway['updateProgress'];
   prepareDeferredMemberInput?: TelegramGateway['prepareDeferredMemberInput'];
   beginStop?(): void | Promise<void>;
   drain?(): Promise<void>;
@@ -898,6 +899,9 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
     owner = await ownerFactory({
       backend: config.agent.backend,
       model: config.agent.model,
+      ...(config.agent.member_models === undefined
+        ? {}
+        : { memberModels: config.agent.member_models }),
       databasePath: config.database.path,
       socketPath: paths.socketPath,
       credentialPath: paths.credentialPath,
@@ -1066,6 +1070,12 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
         ? {}
         : {
             onOwnerResult: deliverOwnerResponse,
+            onCommonProgress: async (ref, text) => {
+              await gateways.get('telegram')?.updateProgress?.(ref, undefined, text);
+            },
+            onMemberProgress: async (ref, principal, text) => {
+              await gateways.get('telegram')?.updateProgress?.(ref, principal, text);
+            },
             onMemberResult: deliverOwnerResponse,
             onStimulusUncertain: async (row) => {
               logger.error(

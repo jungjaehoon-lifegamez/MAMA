@@ -437,6 +437,32 @@ describe('P10.1 Telegram person routing', () => {
     expect(chat(member).exchanges(0, Date.now())).toEqual([]);
   });
 
+  it('edits the common placeholder only for its own live turn', async () => {
+    const group = { id: -100, type: 'supergroup' };
+    await send({ chat: group, message_id: 12 });
+    await gateway.updateProgress('telegram:-100:12', undefined, 'wrong room');
+    await gateway.updateProgress('telegram:-100:12', member, 'member room');
+    repository.grantRole({ principalId: second, role: 'owner', now: 3 });
+    await send({ chat: group, from: { id: 20002, is_bot: false } });
+    const ref = 'telegram:-100:11';
+    await gateway.updateProgress(ref, second, 'wrong binding');
+    await gateway.updateProgress(ref, undefined, 'checking');
+    expect(ledger.get(ref)?.state).toBe('processing');
+    await gateway.deliverResponse(ref, 'answer');
+    await gateway.updateProgress(ref, undefined, 'late');
+    expect(transport.edits).toEqual([
+      { chatId: -100, text: 'checking' },
+      { chatId: -100, text: 'answer' },
+    ]);
+    expect(ledger.get('telegram:-100:12')?.state).toBe('processing');
+    expect(
+      chat(common)
+        .exchanges(0, Date.now())
+        .map((x) => x.reply)
+        .filter((reply) => reply !== null && reply !== undefined)
+    ).toEqual(['answer']);
+  });
+
   it('keeps owner group attachments in the common downloads directory', async () => {
     repository.grantRole({ principalId: member, role: 'owner', now: 3 });
     await send({
@@ -521,6 +547,26 @@ describe('P10.1 Telegram person routing', () => {
     const stored = raw.getRecent('chat', 10).find((item) => item.sourceId === 'telegram:20001:11')!;
     expect(stored.metadata?.input).toMatchObject({ attachments: [{ path }] });
     expect(existsSync(join(root, 'common-downloads', 'telegram'))).toBe(false);
+  });
+
+  it('restricts transient edits to the active owner receipt and archives just the final', async () => {
+    repository.grantRole({ principalId: member, role: 'owner', now: 3 });
+    await send();
+    const ref = 'telegram:20001:11';
+    await gateway.updateProgress(ref, second, 'wrong');
+    transport.api.editMessageText.mockRejectedValueOnce(new Error('offline'));
+    await gateway.updateProgress(ref, member, 'failed edit');
+    await gateway.updateProgress(ref, member, 'working');
+    expect(ledger.get(ref)?.state).toBe('processing');
+    await gateway.deliverResponse(ref, 'final');
+    await gateway.updateProgress(ref, member, 'late');
+    expect(transport.edits.map((e) => e.text)).toEqual(['working', 'final']);
+    expect(transport.sent).toHaveLength(1);
+    expect(
+      chat(member)
+        .exchanges(0, Date.now())
+        .map((x) => x.reply)
+    ).toEqual(['final']);
   });
 
   it('delivers a non-allowlisted DM reply and archives it in that person chat', async () => {

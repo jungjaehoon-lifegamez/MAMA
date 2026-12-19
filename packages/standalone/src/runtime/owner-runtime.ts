@@ -54,6 +54,7 @@ import { createPersistentReportStore } from '../api/report-persistence.js';
 import { ObsidianWriter } from '../wiki/obsidian-writer.js';
 import { RawStore } from '../storage/source-archive.js';
 import type {
+  MemberModel,
   RuntimeBackend,
   RuntimeEffort,
   RuntimeSandbox,
@@ -67,6 +68,8 @@ import {
 } from './action-surface.js';
 import type { OutboundAttemptEvent, MemberConnectionEvent } from '../api/security-events.js';
 import type { SandboxNetworkProxy } from '../cli/runtime/claude-caller-config.js';
+import { guidanceInSearchOrder } from './guidance.js';
+export { guidanceInSearchOrder } from './guidance.js';
 import { holdsOwnerRole, ownerRuleIds, RULE_KINDS } from './owner-authority.js';
 import {
   createNativeSession,
@@ -133,6 +136,7 @@ export interface OwnerRuntimeOptions {
   outboundAttempts?: (event: OutboundAttemptEvent | MemberConnectionEvent) => void;
   backend: RuntimeBackend;
   model: string;
+  memberModels?: Readonly<Record<string, MemberModel>>;
   databasePath: string;
   socketPath: string;
   credentialPath: string;
@@ -155,6 +159,8 @@ export interface OwnerRuntimeOptions {
   createSession?: typeof createNativeSession;
   /** The pool this runtime's sessions take their turns from; the process-wide one by default. */
   sessionPool?: SessionPool;
+  onCommonProgress?: (ref: string, text: string) => Promise<void>;
+  onMemberProgress?: import('./telegram-progress.js').ProgressSink;
   onMemberResult?: StimulusDeliveryOptions['onOwnerResult'];
   nativeSession?: NativeSessionHandle & Partial<Pick<NativeSession, 'callAction'>>;
   modelRun?: NativeModelRunPort;
@@ -346,49 +352,6 @@ function searchHits(data: unknown): Array<{ id: string; score: number }> {
         ]
       : []
   );
-}
-
-function isOwnerGuidanceRecord(record: MemoryRecord): boolean {
-  return (RULE_KINDS as readonly string[]).includes(record.kind);
-}
-
-/** Active guidance among the search hits, in the search's own order. */
-export function guidanceInSearchOrder(
-  hitIds: readonly string[],
-  records: readonly MemoryRecord[],
-  limit: number,
-  ownerRuleRecordIds: ReadonlySet<string>,
-  skillScopes: readonly MemoryScopeRef[] = []
-): TurnLesson[] {
-  const active = new Map(
-    records
-      .filter((record) => isOwnerGuidanceRecord(record) && record.status === 'active')
-      .map((record) => [record.id, record])
-  );
-  return hitIds
-    .flatMap((id) => {
-      const record = active.get(id);
-      return record
-        ? [
-            {
-              id: record.id,
-              topic: record.topic,
-              summary: record.summary,
-              ...(record.applies_when ? { appliesWhen: record.applies_when } : {}),
-              ...(record.kind === 'workflow' &&
-              record.scopes.some((scope) =>
-                skillScopes.some(
-                  (admitted) => admitted.kind === scope.kind && admitted.id === scope.id
-                )
-              )
-                ? { skillId: record.id }
-                : {}),
-              ownerRule: ownerRuleRecordIds.has(record.id),
-            },
-          ]
-        : [];
-    })
-    .slice(0, limit);
 }
 
 /**
@@ -1072,7 +1035,11 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
         : { onDelivered: options.onStimulusDelivered }),
       ...(options.onStimulusFailed === undefined ? {} : { onFailed: options.onStimulusFailed }),
     });
-    sessions.add(options.ownerPrincipalId, { native: nativeSession, delivery });
+    sessions.add(options.ownerPrincipalId, {
+      native: nativeSession,
+      delivery,
+      onCommonProgress: options.onCommonProgress,
+    });
     const prepareMember = (principalId: string) => {
       if (memberRoot === undefined) throw new Error('Active members require member_root');
       const principal = principals.findById(principalId);
@@ -1171,7 +1138,9 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
         const caller = context.session?.nativeCaller;
         if (caller !== undefined) {
           const principalSession = sessions.get(context.access.principalId).native;
-          if (options.backend !== 'claude' || !principalSession.callAction)
+          const backend =
+            members.get(context.access.principalId)?.native.backend ?? options.backend;
+          if (backend !== 'claude' || !principalSession.callAction)
             throw new Error(
               context.access.principalId === options.ownerPrincipalId
                 ? 'Native caller attribution requires the Claude owner session'

@@ -162,6 +162,11 @@ export class ClaudeToolStreamProtocolError extends Error {
  * Shared across all backend adapters to avoid duplicate definitions.
  */
 export interface PromptCallbacks {
+  /** Optional single internal follow-up after normal completion, before publishing a reply.
+   * Runs inside the same Codex session lane and external input. Never a replay. */
+  reviewCompletion?: () => string | undefined;
+  /** Only completed, explicitly public commentary from the current parent turn. */
+  onCommentary?: (text: string) => void;
   /** Must complete before the driver writes this input to the native transport. */
   onInputDispatch?: (input: NativeInputDispatch) => void;
   /** Emitted from the native input acknowledgement, before its final result. */

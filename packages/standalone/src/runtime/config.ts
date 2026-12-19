@@ -9,7 +9,15 @@ export type RuntimeBackend = 'claude' | 'codex';
 export type RuntimeEffort = 'low' | 'medium' | 'high' | 'max' | 'xhigh';
 export type RuntimeSandbox = 'read-only' | 'workspace-write' | 'danger-full-access';
 
+export interface MemberModel {
+  backend: RuntimeBackend;
+  model: string;
+  effort?: RuntimeEffort;
+}
+
 export interface W1AgentConfig {
+  /** Internal member principal id to personal session model. Shared rooms retain agent defaults. */
+  member_models?: Record<string, MemberModel>;
   backend: RuntimeBackend;
   model: string;
   effort: RuntimeEffort;
@@ -144,6 +152,7 @@ export const CONFIG_KEYS = [
   'reports',
 ] as const;
 const AGENT_KEYS = [
+  'member_models',
   'backend',
   'model',
   'effort',
@@ -263,6 +272,42 @@ function configPath(value: string, home: string): string {
   return isAbsolute(expanded) ? expanded : resolve(home, expanded);
 }
 
+function parseEffort(value: unknown, path: string): RuntimeEffort {
+  if (typeof value !== 'string' || !['low', 'medium', 'high', 'max', 'xhigh'].includes(value))
+    throw new ConfigError(path + ' is not a supported effort level');
+  return value as RuntimeEffort;
+}
+
+function parseMemberModels(value: unknown): Record<string, MemberModel> {
+  const entries = object(value, 'agent.member_models');
+  const profiles: Record<string, MemberModel> = Object.create(null);
+  for (const [id, entry] of Object.entries(entries)) {
+    if (
+      !id.trim() ||
+      id !== id.trim() ||
+      ['owner', 'constructor', '__proto__', 'prototype'].includes(id)
+    )
+      throw new ConfigError('agent.member_models requires a member principal id');
+    const raw = object(entry, 'agent.member_models entry');
+    if (Object.keys(raw).some((key) => !['backend', 'model', 'effort'].includes(key)))
+      throw new ConfigError('agent.member_models accepts only backend, model and effort');
+    const backend = raw.backend;
+    if (backend !== 'claude' && backend !== 'codex')
+      throw new ConfigError('agent.member_models backend must be claude or codex');
+    const model = text(raw.model, 'agent.member_models model').trim();
+    if (model.startsWith('-') || /\s/.test(model))
+      throw new ConfigError('agent.member_models requires a model identifier');
+    profiles[id] = {
+      backend,
+      model,
+      ...(raw.effort === undefined
+        ? {}
+        : { effort: parseEffort(raw.effort, 'agent.member_models effort') }),
+    };
+  }
+  return profiles;
+}
+
 function parseAgent(value: unknown, home: string, state: ParseState): W1AgentConfig {
   const raw = object(value, 'agent');
   collectIgnoredKeys(raw, AGENT_KEYS, 'agent', state);
@@ -270,10 +315,7 @@ function parseAgent(value: unknown, home: string, state: ParseState): W1AgentCon
   if (backend !== 'claude' && backend !== 'codex') {
     throw new ConfigError('agent.backend must be claude or codex');
   }
-  const effort = (raw.effort ?? 'medium') as string;
-  if (!['low', 'medium', 'high', 'max', 'xhigh'].includes(effort)) {
-    throw new ConfigError('agent.effort is not a supported effort level');
-  }
+  const effort = parseEffort(raw.effort ?? 'medium', 'agent.effort');
   const sandbox = raw.codex_sandbox;
   if (
     sandbox !== undefined &&
@@ -309,7 +351,10 @@ function parseAgent(value: unknown, home: string, state: ParseState): W1AgentCon
   return {
     backend: backend as RuntimeBackend,
     model: text(raw.model, 'agent.model'),
-    effort: effort as RuntimeEffort,
+    effort,
+    ...(raw.member_models === undefined
+      ? {}
+      : { member_models: parseMemberModels(raw.member_models) }),
     max_turns: integer(raw.max_turns, 'agent.max_turns', 1),
     timeout: integer(raw.timeout, 'agent.timeout', 1),
     // A turn that keeps working runs on; this caps its cost while run_token_budget is off

@@ -769,6 +769,7 @@ export function coreActionRegistrations(
   knowledge: Knowledge,
   adapter: DatabaseInstance,
   deps?: {
+    currentMemoryOnly?: boolean;
     /** Undefined retains the consumer's legacy checkpoints; explicit scopes isolate hand-offs. */
     checkpointScopes?: (access: JudgmentAccess) => readonly MemoryScopeRef[] | undefined;
     /** Read authority can differ from save defaults, while preserving unbound legacy rows. */
@@ -1218,6 +1219,7 @@ export function coreActionRegistrations(
         }
         if (typeof query.query !== 'string' || query.query.trim().length === 0) {
           const rows = await listDecisionsInAdapter(adapter, {
+            currentOnly: deps?.currentMemoryOnly,
             excludeErased: true,
             limit: query.limit,
             kind: query.kind,
@@ -1228,6 +1230,7 @@ export function coreActionRegistrations(
           return { success: true, results: items, count: items.length };
         }
         const result = (await suggestInAdapter(adapter, query.query, {
+          currentOnly: deps?.currentMemoryOnly,
           limit: query.limit,
           kind: query.kind,
           threshold: query.threshold,
@@ -1397,6 +1400,7 @@ export function coreActionRegistrations(
           limit?: number;
         };
         const page = await readSavedTimeline(adapter, boundReadScopesFor(context.access), {
+          currentOnly: deps?.currentMemoryOnly,
           ...(query.since === undefined ? {} : { since: timelineBound(query.since, 'since') }),
           ...(query.until === undefined ? {} : { until: timelineBound(query.until, 'until') }),
           ...(query.cursor === undefined ? {} : { cursor: query.cursor }),

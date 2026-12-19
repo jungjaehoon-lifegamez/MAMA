@@ -20,6 +20,7 @@ const PENDING_PLACEHOLDER = '⏳';
  */
 export interface TelegramResponseAdapter {
   send(message: TelegramFormattedText): Promise<string | null>;
+  editProgress?(handle: string, text: string): Promise<void>;
   edit(handle: string, message: TelegramFormattedText): Promise<void>;
   delete(handle: string): Promise<void>;
 }
@@ -120,6 +121,13 @@ export class TelegramResponsePresenter {
       );
       // Continue the turn: finalize() sends the answer as a new message without a placeholder.
     }
+  }
+
+  // Transient edits never advance a receipt or become an archived answer.
+  async progress(text: string): Promise<void> {
+    if (!this.handle || this.finalizing || this.finalized || this.resumeFromChunk > 0) return;
+    const safe = sanitizeVisibleText(text)?.trim();
+    if (safe) await this.adapter.editProgress?.(this.handle, safe.slice(0, this.maxLength));
   }
 
   get deliveredText(): string {

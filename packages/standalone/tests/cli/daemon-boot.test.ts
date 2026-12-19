@@ -641,10 +641,20 @@ describe('daemon bootstrap', () => {
     const daemon = await bootDaemon({
       home: root,
       configPath: join(mamaRoot, 'config.yaml'),
-      config: config(mamaRoot),
+      config: {
+        ...config(mamaRoot),
+        agent: {
+          ...config(mamaRoot).agent,
+          member_models: { peer: { backend: 'claude', model: 'personal-fixture' } },
+        },
+      },
       logger,
       dependencies: {
         createOwnerRuntime: vi.fn(async (options) => {
+          expect(options.memberModels).toEqual({
+            peer: { backend: 'claude', model: 'personal-fixture' },
+          });
+          expect(options.model).toBe('fixture-model');
           expect(options.connectors).toContain('calendar');
           expect(options.replayKeyFile).toBe(join(mamaRoot, 'custom-replay-key'));
           expect(options.attachmentPorts?.downloadsDir).toBe(join(mamaRoot, 'downloads'));

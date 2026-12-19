@@ -197,6 +197,12 @@ interface PendingRequest {
   reject: (error: Error) => void;
 }
 
+interface PromptRun {
+  usage: PromptResult['usage'];
+  started: number;
+  intentionalStop: boolean;
+}
+
 interface PendingTurn {
   threadId: string;
   turnId?: string;
@@ -223,6 +229,7 @@ interface PendingTurn {
   budgetStopped?: boolean;
   abortError?: Error;
   settledTerminalError?: HostToolTerminalError;
+  onCommentary?: PromptCallbacks['onCommentary'];
   onDelta?: (text: string) => void;
   onToolUse?: PromptCallbacks['onToolUse'];
   onToolComplete?: PromptCallbacks['onToolComplete'];
@@ -773,11 +780,20 @@ export class CodexAppServerProcess {
           onToolUse: callbacks?.onToolUse,
           onToolComplete: callbacks?.onToolComplete,
         });
+        const run: PromptRun = {
+          usage: { compaction_count: 0 },
+          started: Date.now(),
+          intentionalStop: false,
+        };
+        const review = callbacks?.reviewCompletion;
         const result = await this.startTurn(
+          run,
           state.threadId,
           turnText,
           {
             ...callbacks,
+            // A candidate may be replaced. Publish only the accepted answer.
+            onDelta: review ? undefined : callbacks?.onDelta,
             onAccepted: (receipt) => {
               state.startupPending = false;
               callbacks?.onAccepted?.(receipt);
@@ -792,7 +808,40 @@ export class CodexAppServerProcess {
         state.bootstrapPending = false;
         state.startupPending = false;
         state.unproven = false;
-        return result;
+        const maxMs = this.options.requestMaxMs ?? 0;
+        const inTime = maxMs <= 0 || Date.now() - run.started < maxMs;
+        const followUp =
+          review &&
+          !this.stopped &&
+          !this.shutdownPromise &&
+          !run.intentionalStop &&
+          inTime &&
+          result.response.trim()
+            ? review()
+            : undefined;
+        if (!followUp) {
+          if (review && result.response) callbacks?.onDelta?.(result.response);
+          return result;
+        }
+        // Keep the original durable receipt and tool bridge. No second mailbox
+        // input, new lane, recursive review, or replay of the original request.
+        console.log('[prompt] internal completion review');
+        return await this.startTurn(
+          run,
+          state.threadId,
+          followUp,
+          {
+            ...callbacks,
+            onInputDispatch: undefined,
+            onAccepted: undefined,
+            reviewCompletion: undefined,
+          },
+          session.requestTimeout,
+          session.hostToolBridge,
+          overrides.runTokenBudget,
+          undefined,
+          session.restrictedReadRoots
+        );
       } catch (error: unknown) {
         const opened = this.sessions.get(session.sessionKey);
         if (opened?.unproven && error instanceof CodexTurnRejectedError) {
@@ -1414,6 +1463,7 @@ export class CodexAppServerProcess {
   }
 
   private startTurn(
+    run: PromptRun,
     threadId: string,
     text: string,
     callbacks: PromptCallbacks | undefined,
@@ -1433,16 +1483,19 @@ export class CodexAppServerProcess {
       const maxMs = Math.max(0, this.options.requestMaxMs ?? 0);
       const maxTimer =
         maxMs > 0
-          ? setTimeout(() => {
-              const error = new Error(`Codex app-server turn ran longer than ${maxMs}ms`);
-              this.timeoutTurn(threadId, error, requestTimeout);
-            }, maxMs)
+          ? setTimeout(
+              () => {
+                const error = new Error(`Codex app-server turn ran longer than ${maxMs}ms`);
+                this.timeoutTurn(threadId, error, requestTimeout);
+              },
+              Math.max(1, maxMs - (Date.now() - run.started))
+            )
           : undefined;
       maxTimer?.unref();
       const pendingTurn: PendingTurn = {
         threadId,
         agentMessagePhases: new Map(),
-        usage: { compaction_count: 0 },
+        usage: run.usage,
         usageBaseline: {},
         runTokenBudget,
         timer,
@@ -1456,12 +1509,16 @@ export class CodexAppServerProcess {
         hostToolBridge,
         abortController,
         intentionalStop: false,
+        onCommentary: callbacks?.onCommentary,
         onDelta: callbacks?.onDelta,
         onToolUse: callbacks?.onToolUse,
         onToolComplete: callbacks?.onToolComplete,
         onSubagentStart: callbacks?.onSubagentStart,
         nativeItems: new Map(),
-        resolve: resolveTurn,
+        resolve: (result) => {
+          run.intentionalStop = pendingTurn.intentionalStop;
+          resolveTurn(result);
+        },
         reject: rejectTurn,
       };
       this.turns.set(threadId, pendingTurn);
@@ -1753,6 +1810,13 @@ export class CodexAppServerProcess {
           turn.lastUnphasedText = item.text;
         } else if (method === 'item/completed' && phase === 'commentary') {
           turn.lastUnphasedText = undefined;
+          if (typeof item.text === 'string' && item.text.trim()) {
+            try {
+              turn.onCommentary?.(item.text);
+            } catch {
+              // An optional presentation observer must never terminate the model turn.
+            }
+          }
         }
         return;
       }
@@ -3016,6 +3080,7 @@ export class CodexAppServerProcess {
     turn.toolCallResults.clear();
     turn.stoppingCallIds.clear();
     turn.hostToolBridge = undefined;
+    turn.onCommentary = undefined;
     turn.onDelta = undefined;
   }
 
