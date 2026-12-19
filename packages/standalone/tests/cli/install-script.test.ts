@@ -674,7 +674,10 @@ describe('install.sh', () => {
         ...(stops ? [`node v24.11.0 ${cli()} stop`] : []),
         `node v${pin.version} ${cli()} service start`,
       ]);
-    }
+    },
+    // The recovery calls sync twice, which waits for every pending write on the machine; on a
+    // shared CI runner that alone has passed 5 s.
+    20_000
   );
 
   it('holds its own renames: cut midway, the next run stops nothing and finishes the undo', async () => {

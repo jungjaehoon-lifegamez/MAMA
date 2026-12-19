@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## mama-os [0.85.0] / core [8.12.0] / server [2.6.6] / plugin [2.5.5] - 2026-12-20
+
+The owner agent answers work questions faster and shows its progress while it works. Work lists
+read each page of 100 work items in a few statements instead of one per revision and link, Telegram turns show a progress
+message edited as tools run, and the agent's recall reads current memory only. Each package
+changelog lists every change.
+
+### Upgrading
+
+- An install on 0.84.x updates with `mama update`, or `/update` in Telegram.
+- Progress messages are in English by default; `delivery.progress_text` sets their wording.
+- The Claude Code plugin moves to 2.5.5 with the MCP server 2.6.6 on mama-core 8.12.0.
+
+### Added
+
+- Telegram progress messages and their wording in `delivery.progress_text` (#595).
+- `work.list` accepts `status: open` (#595).
+- A person's DM can run its own backend and model (`agent.member_models`) (#595).
+
+### Changed
+
+- The agent's memory reads leave out superseded and stale records; the Viewer keeps the history (#595).
+- Owner message headers name the common channel, another group or a private DM (#595).
+- `trello.read` search results name card members (#595).
+
+### Fixed
+
+- `work.list` and core `readWork` read each page of 100 work items in a few statements (#595).
+
 ## mama-os [0.84.0] / core [8.11.1] / server [2.6.5] / plugin [2.5.4] - 2026-11-23
 
 Each owner-role person can connect their own accounts and sources from their DM. A Chatwork or
