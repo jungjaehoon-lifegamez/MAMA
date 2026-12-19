@@ -344,6 +344,11 @@ export function ownerMessageOrder(
     'timeZone' | 'principalRoles' | 'principalDisplayName' | 'commonPrincipalId'
   > & {
     sessionPrincipalId?: string;
+    /**
+     * Where the message was written. A common-session turn once told the owner it could not
+     * change the owner policy "in this conversation" and asked for the common channel it was in.
+     */
+    place?: 'common channel' | 'private DM';
   },
   voice: TurnVoice = OWNER_VOICE
 ): string {
@@ -357,7 +362,7 @@ export function ownerMessageOrder(
       ? ` · yours: ${principalLabel(principalId, options)}`
       : '';
   return [
-    `[${voice.messageTag}] ${input.messenger} · ${localNow(input.occurredAt, options.timeZone)} (${options.timeZone})${sender}${yours}`,
+    `[${voice.messageTag}] ${input.messenger}${options.place ? ` ${options.place}` : ''} · ${localNow(input.occurredAt, options.timeZone)} (${options.timeZone})${sender}${yours}`,
     lessonsBlock(lessons, voice),
     text,
     ...attachmentLines(input.payload),

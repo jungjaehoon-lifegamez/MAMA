@@ -147,7 +147,7 @@ describe('one stimulus intake and delivery', () => {
     expect(prompt.split('\n')).toContain(
       'attachment: name="書式.xlsx" path="/downloads/telegram/11_書式.xlsx" size=128 bytes'
     );
-    expect(prompt.split('\n')[0]).toMatch(/^\[owner_message\] telegram · /);
+    expect(prompt.split('\n')[0]).toMatch(/^\[owner_message\] telegram common channel · /);
     expect(prompt.split('\n')).toContain(
       'attachment: name="large.zip" error="Telegram Bot API download limit is 20 MB"'
     );

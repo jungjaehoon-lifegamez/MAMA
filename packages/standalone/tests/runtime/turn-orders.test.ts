@@ -210,6 +210,21 @@ describe('turn orders', () => {
     expect(order).toContain('attachment: name="a.pdf" path="/downloads/a.pdf" size=3 bytes');
   });
 
+  it('names the place a message was written', () => {
+    const header = (place: 'common channel' | 'private DM') =>
+      ownerMessageOrder(
+        { messenger: 'telegram', occurredAt: now.getTime(), payload: { text: 'save this rule' } },
+        [],
+        { timeZone: 'UTC', place }
+      ).split('\n')[0];
+    expect(header('common channel')).toBe(
+      '[owner_message] telegram common channel · 2026-09-29 Tue 01:40 (UTC)'
+    );
+    expect(header('private DM')).toBe(
+      '[owner_message] telegram private DM · 2026-09-29 Tue 01:40 (UTC)'
+    );
+  });
+
   it('speaks to a member in its own voice, with no owner label (P3)', () => {
     const order = ownerMessageOrder(
       { messenger: 'telegram', occurredAt: now.getTime(), payload: { text: 'draft the memo' } },

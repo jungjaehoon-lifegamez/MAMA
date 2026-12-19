@@ -602,6 +602,10 @@ async function planTurn(row: MailboxRow, options: StimulusDeliveryOptions): Prom
             principalDisplayName: options.principalDisplayName,
             commonPrincipalId: options.commonPrincipalId,
             sessionPrincipalId: options.member?.principalId,
+            place:
+              options.member === undefined || options.member.sessionKey.includes(':room:')
+                ? 'common channel'
+                : 'private DM',
           },
           options.member?.voice
         ),
