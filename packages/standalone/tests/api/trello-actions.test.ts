@@ -77,7 +77,15 @@ function trelloFixture(url: URL): unknown {
       actions: [],
     };
   if (path === '/search')
-    return { cards: [{ ...card('c1', 'l1'), list: { id: 'l1', name: 'Doing' } }] };
+    return {
+      cards: [
+        {
+          ...card('c1', 'l1'),
+          list: { id: 'l1', name: 'Doing' },
+          members: [{ id: 'm1', fullName: 'Member A' }],
+        },
+      ],
+    };
   throw new Error(`unexpected ${path}`);
 }
 
@@ -303,9 +311,10 @@ describe('trello.read', () => {
     );
     expect(result).toMatchObject({
       status: 'completed',
-      data: { cards: [{ id: 'c1', list: 'Doing' }] },
+      data: { cards: [{ id: 'c1', list: 'Doing', members: ['Member A'] }] },
     });
     const search = requested.find((url) => url.pathname === '/1/search')!;
+    expect(search.searchParams.get('card_members')).toBe('true');
     expect(search.searchParams.get('idBoards')).toBe('board-a');
     expect(search.searchParams.get('cards_limit')).toBe('10');
   });
