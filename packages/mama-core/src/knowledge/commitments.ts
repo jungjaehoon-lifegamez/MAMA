@@ -342,32 +342,54 @@ export function readWork(
       if (list) list.push(assignment);
       else assignmentsByItem.set(assignment.commitment_id, [assignment]);
     }
-    // Erasure is rare. These are the only references the per-reference checks below can
-    // answer for; the order is the one the revision loop walked (the record, then its links).
-    const erasedRows = adapter
-      .prepare(
-        `SELECT a.commitment_id, a.revision, 0 AS link, '' AS edge_id, 'memory' AS kind, a.record_id AS id
-           FROM commitment_assignments a
-           JOIN decisions d ON d.id = a.record_id
-          WHERE a.commitment_id IN (${pageMarks}) AND d.erased_at IS NOT NULL
-         UNION ALL
-         SELECT a.commitment_id, a.revision, 1 AS link, e.edge_id, e.object_kind AS kind, e.object_id AS id
-           FROM commitment_assignments a
-           JOIN twin_edges e ON e.subject_kind = 'memory' AND e.subject_id = a.record_id
-          WHERE a.commitment_id IN (${pageMarks})
-            AND ((e.object_kind = 'memory' AND EXISTS (
-                   SELECT 1 FROM decisions d WHERE d.id = e.object_id AND d.erased_at IS NOT NULL))
-              OR (e.object_kind IN ('observation', 'raw') AND EXISTS (
-                   SELECT 1 FROM observation_versions o
-                    WHERE o.observation_id = e.object_id AND o.erased_at IS NOT NULL)))
-          ORDER BY 1, 2, 3, 4`
-      )
-      .all(...pageIds, ...pageIds) as Array<{
-      commitment_id: string;
-      revision: number;
-      kind: string;
-      id: string;
-    }>;
+    // Erasure is rare: read the erased ids first, and only when there are any, find this page's
+    // revisions that are one or link to one. Driving from the page's links instead read every
+    // edge of every revision (about 700 ms on 854 items). These are the only references the
+    // per-reference checks below can answer for.
+    const goneMemory = (
+      adapter.prepare('SELECT id FROM decisions WHERE erased_at IS NOT NULL').all() as Array<{
+        id: string;
+      }>
+    ).map((row) => row.id);
+    const goneObservations = (
+      adapter
+        .prepare(
+          'SELECT observation_id AS id FROM observation_versions WHERE erased_at IS NOT NULL'
+        )
+        .all() as Array<{ id: string }>
+    ).map((row) => row.id);
+    const marks = (values: readonly string[]) => values.map(() => '?').join(', ');
+    const erasedRows =
+      goneMemory.length + goneObservations.length === 0
+        ? []
+        : (adapter
+            .prepare(
+              `SELECT a.commitment_id, a.revision, 0 AS link, '' AS edge_id, 'memory' AS kind, a.record_id AS id
+                 FROM commitment_assignments a
+                WHERE a.commitment_id IN (${pageMarks}) AND a.record_id IN (${marks(goneMemory) || "''"})
+               UNION ALL
+               SELECT a.commitment_id, a.revision, 1 AS link, e.edge_id, e.object_kind AS kind, e.object_id AS id
+                 FROM twin_edges e
+                 JOIN commitment_assignments a ON a.record_id = e.subject_id
+                WHERE e.subject_kind = 'memory'
+                  AND a.commitment_id IN (${pageMarks})
+                  AND ((e.object_kind = 'memory' AND e.object_id IN (${marks(goneMemory) || "''"}))
+                    OR (e.object_kind IN ('observation', 'raw')
+                        AND e.object_id IN (${marks(goneObservations) || "''"})))
+                ORDER BY 1, 2, 3, 4`
+            )
+            .all(
+              ...pageIds,
+              ...goneMemory,
+              ...pageIds,
+              ...goneMemory,
+              ...goneObservations
+            ) as Array<{
+            commitment_id: string;
+            revision: number;
+            kind: string;
+            id: string;
+          }>);
     for (const row of erasedRows) {
       const entry = {
         revision: row.revision,
