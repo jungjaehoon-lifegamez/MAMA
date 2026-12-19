@@ -11,6 +11,13 @@ const reads = new Set([
   'graph.query',
 ]);
 
+/**
+ * Host-stated mark on the owner's Viewer calls. The Viewer browses the saved history (archive,
+ * timeline, detail and evidence), so these reads pass through unfiltered; agent recall stays
+ * current-only. Only host code builds action contexts, so a caller cannot set it.
+ */
+export const VIEWER_HISTORY_READ = Symbol('viewer history read');
+
 // Enforce currency on the result of the scoped product action. The PC history
 // editor has its own registration and deliberately retains superseded records.
 export function currentMemoryReads(
@@ -30,6 +37,8 @@ export function currentMemoryReads(
   return {
     contract,
     exec: async (input, context) => {
+      if ((context as { [VIEWER_HISTORY_READ]?: boolean })[VIEWER_HISTORY_READ] === true)
+        return registration.exec(input, context);
       const cache = new Map<string, boolean>();
       function obsolete(id: unknown) {
         if (typeof id !== 'string' || !id) return false;
