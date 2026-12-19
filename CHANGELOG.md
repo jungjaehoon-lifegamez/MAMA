@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 ## mama-os [0.85.0] / core [8.12.0] / server [2.6.6] / plugin [2.5.5] - 2026-12-20
 
 The owner agent answers work questions faster and shows its progress while it works. Work lists
-read a board in a few statements instead of one per revision, Telegram turns show a progress
+read each page of 100 work items in a few statements instead of one per revision and link, Telegram turns show a progress
 message edited as tools run, and the agent's recall reads current memory only. Each package
 changelog lists every change.
 
@@ -29,7 +29,7 @@ changelog lists every change.
 
 ### Fixed
 
-- `work.list` and core `readWork` read a page in a few statements (#595).
+- `work.list` and core `readWork` read each page of 100 work items in a few statements (#595).
 
 ## mama-os [0.84.0] / core [8.11.1] / server [2.6.5] / plugin [2.5.4] - 2026-11-23
 

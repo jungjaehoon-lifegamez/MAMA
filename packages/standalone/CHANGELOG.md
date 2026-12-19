@@ -29,8 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `work.list` reads a board in tens of statements instead of one per revision and link (about
-  2.8 s to under 1 s per call on 854 items).
+- `work.list` reads each page of 100 work items in a few statements instead of one per revision
+  and link (about 2.8 s to under 1 s per call on 854 items).
 
 ## [0.84.0] - 2026-11-23
 
