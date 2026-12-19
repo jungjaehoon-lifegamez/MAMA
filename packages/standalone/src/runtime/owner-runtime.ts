@@ -160,6 +160,8 @@ export interface OwnerRuntimeOptions {
   /** The pool this runtime's sessions take their turns from; the process-wide one by default. */
   sessionPool?: SessionPool;
   onCommonProgress?: (ref: string, text: string) => Promise<void>;
+  /** Progress wording, the defaults merged with delivery.progress_text. */
+  progressText?: import('./telegram-progress.js').ProgressText;
   onMemberProgress?: import('./telegram-progress.js').ProgressSink;
   onMemberResult?: StimulusDeliveryOptions['onOwnerResult'];
   nativeSession?: NativeSessionHandle & Partial<Pick<NativeSession, 'callAction'>>;
@@ -1039,6 +1041,7 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
       native: nativeSession,
       delivery,
       onCommonProgress: options.onCommonProgress,
+      progressText: options.progressText,
     });
     const prepareMember = (principalId: string) => {
       if (memberRoot === undefined) throw new Error('Active members require member_root');

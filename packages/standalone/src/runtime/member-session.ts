@@ -363,7 +363,8 @@ export function createMemberSession(
           return await runWithProgress(
             request,
             (text) => progress(ref, principalId, text),
-            (updated) => current.runTurn(content, updated)
+            (updated) => current.runTurn(content, updated),
+            options.progressText
           );
         }
         return await current.runTurn(content, request);

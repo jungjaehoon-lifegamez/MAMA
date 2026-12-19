@@ -109,6 +109,7 @@ import {
 import { createPersonalKinds, personalKindRouter } from '../../connectors/personal/kinds.js';
 import { RawStore } from '../../storage/source-archive.js';
 import { recordConnectorPollOutcome } from '../../connectors/framework/event-index.js';
+import { progressText } from '../../runtime/telegram-progress.js';
 
 export const OWNER_PRINCIPAL_ID = 'owner';
 const OWNER_AGENT_ID = 'owner-agent';
@@ -1070,6 +1071,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
         ? {}
         : {
             onOwnerResult: deliverOwnerResponse,
+            progressText: progressText(config.delivery?.progress_text),
             onCommonProgress: async (ref, text) => {
               await gateways.get('telegram')?.updateProgress?.(ref, undefined, text);
             },

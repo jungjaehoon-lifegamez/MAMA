@@ -390,7 +390,7 @@ describe('owner runtime assembly', () => {
           sessionId: 'owner-thread',
           turnId: 'turn-1',
         });
-        request?.streamCallbacks?.onCommentary?.('공개 진행 보고');
+        request?.streamCallbacks?.onCommentary?.('public progress note');
         request?.streamCallbacks?.onToolUse?.('memory.search', {});
         await new Promise((resolve) => setTimeout(resolve, 3250));
         return { response: '[ack]', modelRunId: 'run-1' } as never;
@@ -427,11 +427,11 @@ describe('owner runtime assembly', () => {
         () =>
           expect(progress).toHaveBeenCalledWith(
             'telegram:-100:11',
-            expect.stringContaining('기억 검색')
+            expect.stringContaining('Memory search')
           ),
         { timeout: 5500 }
       );
-      expect(progress.mock.calls[0][1]).toContain('공개 진행 보고');
+      expect(progress.mock.calls[0][1]).toContain('public progress note');
     } finally {
       await owner.stop();
     }

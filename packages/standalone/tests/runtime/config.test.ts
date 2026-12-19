@@ -410,6 +410,18 @@ describe('W1 runtime configuration', () => {
     expect(() => parseConfig({ ...base, delivery: { interrupted_notice: ' ' } })).toThrow(
       /delivery.interrupted_notice/
     );
+    expect(
+      parseConfig({
+        ...base,
+        delivery: { progress_text: { working: 'Busy', tools: { 'memory.search': 'Recall' } } },
+      }).delivery?.progress_text
+    ).toEqual({ working: 'Busy', tools: { 'memory.search': 'Recall' } });
+    expect(() => parseConfig({ ...base, delivery: { progress_text: { workng: 'Busy' } } })).toThrow(
+      /delivery.progress_text.workng is not a progress text key/
+    );
+    expect(() =>
+      parseConfig({ ...base, delivery: { progress_text: { tools: { 'drive.read': '' } } } })
+    ).toThrow(/delivery.progress_text.tools.drive.read must be nonblank/);
   });
 
   it('reads Drive delivery with the readers the owner names, and refuses a bad reader', () => {

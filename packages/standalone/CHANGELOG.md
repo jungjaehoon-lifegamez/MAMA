@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A person's DM can run its own backend and model (`agent.member_models`); shared rooms keep the
+  agent defaults.
+- Owner turns in Telegram show a progress message that is edited as tools run. Its wording is
+  English by default and set in `delivery.progress_text`.
+- `work.list` accepts `status: open` for all open work.
+
+### Changed
+
+- The agent's memory reads leave out superseded and stale records.
+- An owner message header names where it was written: `common channel` or `private DM`.
+- `trello.read` search results name card members instead of showing their ids.
+- A personal agent handing work to a new session keeps the goal in view.
+
+### Fixed
+
+- `work.list` reads a board in tens of statements instead of one per revision and link (about
+  2.8 s to under 1 s per call on 854 items).
+
 ## [0.84.0] - 2026-11-23
 
 ### Fixed

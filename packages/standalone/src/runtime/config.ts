@@ -72,6 +72,8 @@ export interface W1DeliveryConfig {
   drive?: W1DriveDeliveryConfig;
   /** What the owner is told when a turn on their message was cut off, in the owner's words. */
   interrupted_notice?: string;
+  /** Telegram progress wording in the owner's words, over the English defaults. */
+  progress_text?: Partial<Record<string, string>> & { tools?: Record<string, string> };
 }
 
 export interface W1WikiConfig {
@@ -425,7 +427,7 @@ function parseDelivery(value: unknown, state: ParseState): W1DeliveryConfig {
   const raw = value === undefined ? {} : object(value, 'delivery');
   collectIgnoredKeys(
     raw,
-    ['reports', 'notifications', 'security_alerts', 'interrupted_notice', 'drive'],
+    ['reports', 'notifications', 'security_alerts', 'interrupted_notice', 'progress_text', 'drive'],
     'delivery',
     state
   );
@@ -440,13 +442,60 @@ function parseDelivery(value: unknown, state: ParseState): W1DeliveryConfig {
   if (notice !== undefined && (typeof notice !== 'string' || notice.trim() === '')) {
     throw new ConfigError('delivery.interrupted_notice must be nonblank text');
   }
+  const progress =
+    raw.progress_text === undefined ? undefined : parseProgressText(raw.progress_text);
   return {
     reports: route('reports'),
     notifications: route('notifications'),
     security_alerts: route('security_alerts'),
     ...(notice === undefined ? {} : { interrupted_notice: notice }),
+    ...(progress === undefined ? {} : { progress_text: progress }),
     ...(raw.drive === undefined ? {} : { drive: parseDriveDelivery(raw.drive, state) }),
   };
+}
+
+const PROGRESS_TEXT_KEYS = [
+  'working',
+  'toolCalls',
+  'errors',
+  'more',
+  'preparing',
+  'error',
+  'unconfirmed',
+  'stopped',
+  'interrupted',
+  'tool',
+  'code',
+  'file',
+];
+
+function parseProgressText(value: unknown): NonNullable<W1DeliveryConfig['progress_text']> {
+  const raw = object(value, 'delivery.progress_text');
+  const text = (path: string, item: unknown): string => {
+    if (typeof item !== 'string' || item.trim() === '') {
+      throw new ConfigError(`${path} must be nonblank text`);
+    }
+    return item;
+  };
+  const result: NonNullable<W1DeliveryConfig['progress_text']> = {};
+  for (const [key, item] of Object.entries(raw)) {
+    if (key === 'tools') {
+      const tools = object(item, 'delivery.progress_text.tools');
+      result.tools = Object.fromEntries(
+        Object.entries(tools).map(([name, label]) => [
+          name,
+          text(`delivery.progress_text.tools.${name}`, label),
+        ])
+      );
+    } else if (PROGRESS_TEXT_KEYS.includes(key)) {
+      result[key] = text(`delivery.progress_text.${key}`, item);
+    } else {
+      throw new ConfigError(
+        `delivery.progress_text.${key} is not a progress text key (${PROGRESS_TEXT_KEYS.join(', ')}, tools)`
+      );
+    }
+  }
+  return result;
 }
 
 const DRIVE_ID = /^[A-Za-z0-9_-]{10,}$/;

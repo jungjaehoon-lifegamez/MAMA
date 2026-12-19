@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `readWork` reads a page's revisions and erased citations in a few statements instead of one
+  per revision and link.
+
 ## [8.11.1] - 2026-11-23
 
 ### Fixed

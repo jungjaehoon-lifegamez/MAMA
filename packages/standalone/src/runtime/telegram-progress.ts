@@ -2,36 +2,79 @@ import type { NativeSession, NativeSessionRequest, NativeTurnResult } from './na
 
 export type ProgressSink = (sourceRef: string, principal: string, text: string) => Promise<void>;
 
-const labels: Record<string, string> = {
-  'memory.search': '기억 검색',
-  'memory.read:record': '기억 조회',
-  'drive.download': '자료 다운로드',
-  'drive.read': '드라이브 확인',
-  'deliver.telegram.file': '파일 전달',
-  'source.search': '자료 검색',
-  'skill.read': '작업 지침 확인',
-  commandExecution: '로컬 작업',
-  fileChange: '파일 변경',
-  webSearch: '웹 검색',
-};
-function label(name: string) {
-  return Object.hasOwn(labels, name) ? labels[name] : '도구 실행';
+/**
+ * The words a progress message is made of. English defaults; the owner gives their own in
+ * delivery.progress_text, as delivery.interrupted_notice. {n} is replaced with a count.
+ */
+export interface ProgressText {
+  working: string;
+  toolCalls: string;
+  errors: string;
+  more: string;
+  preparing: string;
+  error: string;
+  unconfirmed: string;
+  stopped: string;
+  interrupted: string;
+  tool: string;
+  code: string;
+  file: string;
+  /** Tool or item names to labels; unknown tools read as `tool`. */
+  tools: Record<string, string>;
 }
-function visible(text: string) {
+export const DEFAULT_PROGRESS_TEXT: ProgressText = {
+  working: 'Working',
+  toolCalls: 'Tool calls {n}',
+  errors: 'errors {n}',
+  more: '+{n} more',
+  preparing: 'Preparing the next step',
+  error: 'error',
+  unconfirmed: 'result unconfirmed',
+  stopped: 'Stopped',
+  interrupted: 'Stopped · please check the reply',
+  tool: 'Running a tool',
+  code: '[code]',
+  file: '[file]',
+  tools: {
+    'memory.search': 'Memory search',
+    'memory.read:record': 'Memory read',
+    'drive.download': 'Drive download',
+    'drive.read': 'Drive read',
+    'deliver.telegram.file': 'File delivery',
+    'source.search': 'Source search',
+    'skill.read': 'Skill read',
+    commandExecution: 'Local command',
+    fileChange: 'File change',
+    webSearch: 'Web search',
+  },
+};
+/** Owner text over the defaults; tool labels merge by name. */
+export function progressText(overrides?: Partial<ProgressText>): ProgressText {
+  return {
+    ...DEFAULT_PROGRESS_TEXT,
+    ...overrides,
+    tools: { ...DEFAULT_PROGRESS_TEXT.tools, ...overrides?.tools },
+  };
+}
+const count = (template: string, n: number) => template.replace('{n}', String(n));
+function visible(text: string, words: ProgressText) {
   return text
     .replace(/^\s*\|\|[\s\S]*?\|\|/, '')
     .replace(/^\s*\|\|[\s\S]*/, '')
-    .replace(/\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$)/g, '[코드]')
-    .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|tmp|var)\/)[^\s\x60]+/g, '[파일]')
-    .replace(/\x60[^\x60\n]*(?:\x60|$)/g, '[코드]')
+    .replace(/\x60\x60\x60[\s\S]*?(?:\x60\x60\x60|$)/g, words.code)
+    .replace(/(?:[A-Za-z]:[\\/]|\/(?:Users|home|private|tmp|var)\/)[^\s\x60]+/g, words.file)
+    .replace(/\x60[^\x60\n]*(?:\x60|$)/g, words.code)
     .trim()
     .slice(0, 1200);
 }
 export async function runWithProgress(
   request: NativeSessionRequest,
   send: (text: string) => Promise<void>,
-  run: (r: NativeSessionRequest) => ReturnType<NativeSession['runTurn']>
+  run: (r: NativeSessionRequest) => ReturnType<NativeSession['runTurn']>,
+  words: ProgressText = DEFAULT_PROGRESS_TEXT
 ): Promise<NativeTurnResult> {
+  const label = (name: string) =>
+    Object.hasOwn(words.tools, name) ? words.tools[name] : words.tool;
   const start = Date.now();
   let last = start,
     closed = false,
@@ -51,17 +94,20 @@ export async function runWithProgress(
       .map((v) => String(v).padStart(2, '0'))
       .join(':');
     const active = pending.at(-1);
-    const lines = [(state || '🟢 작업 중') + '  ·  ' + clock];
+    const lines = [(state || '🟢 ' + words.working) + '  ·  ' + clock];
     if (done || failed)
       lines.push(
-        '도구 호출 ' + (done + failed) + '회' + (failed ? '  ·  오류 ' + failed + '회' : '')
+        count(words.toolCalls, done + failed) +
+          (failed ? '  ·  ' + count(words.errors, failed) : '')
       );
     lines.push(...recent);
     if (!state)
       lines.push(
         active
-          ? '🔄 ' + active.title + (pending.length > 1 ? ' 외 ' + (pending.length - 1) + '건' : '')
-          : '⏳ 다음 응답 준비 중'
+          ? '🔄 ' +
+              active.title +
+              (pending.length > 1 ? ' ' + count(words.more, pending.length - 1) : '')
+          : '⏳ ' + words.preparing
       );
     if (comment) lines.push('', comment);
     last = now;
@@ -87,7 +133,7 @@ export async function runWithProgress(
         ...prev,
         onCommentary(text) {
           prev?.onCommentary?.(text);
-          comment = visible(text);
+          comment = visible(text, words);
           notify();
         },
         onToolUse(name, input) {
@@ -105,17 +151,17 @@ export async function runWithProgress(
           const line =
             (bad ? '⚠️ ' : '✓ ') +
             title +
-            (outcome === 'unknown' ? ' · 결과 미확인' : bad ? ' · 오류' : '');
+            (outcome === 'unknown' ? ' · ' + words.unconfirmed : bad ? ' · ' + words.error : '');
           if (recent.at(-1) !== line) recent.push(line);
           if (recent.length > 3) recent.shift();
           notify();
         },
       },
     });
-    if (result.stoppedBy || result.stopReason === 'max_tokens') draw('⏹ 작업 중단');
+    if (result.stoppedBy || result.stopReason === 'max_tokens') draw('⏹ ' + words.stopped);
     return result;
   } catch (error) {
-    draw('⚠️ 작업 중단 · 응답을 확인해 주세요');
+    draw('⚠️ ' + words.interrupted);
     throw error;
   } finally {
     closed = true;
