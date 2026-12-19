@@ -73,7 +73,7 @@ export interface W1DeliveryConfig {
   /** What the owner is told when a turn on their message was cut off, in the owner's words. */
   interrupted_notice?: string;
   /** Telegram progress wording in the owner's words, over the English defaults. */
-  progress_text?: Partial<Record<string, string>> & { tools?: Record<string, string> };
+  progress_text?: Partial<Record<ProgressTextKey, string>> & { tools?: Record<string, string> };
 }
 
 export interface W1WikiConfig {
@@ -454,6 +454,7 @@ function parseDelivery(value: unknown, state: ParseState): W1DeliveryConfig {
   };
 }
 
+export type ProgressTextKey = (typeof PROGRESS_TEXT_KEYS)[number];
 const PROGRESS_TEXT_KEYS = [
   'working',
   'toolCalls',
@@ -467,7 +468,7 @@ const PROGRESS_TEXT_KEYS = [
   'tool',
   'code',
   'file',
-];
+] as const;
 
 function parseProgressText(value: unknown): NonNullable<W1DeliveryConfig['progress_text']> {
   const raw = object(value, 'delivery.progress_text');
@@ -487,8 +488,8 @@ function parseProgressText(value: unknown): NonNullable<W1DeliveryConfig['progre
           text(`delivery.progress_text.tools.${name}`, label),
         ])
       );
-    } else if (PROGRESS_TEXT_KEYS.includes(key)) {
-      result[key] = text(`delivery.progress_text.${key}`, item);
+    } else if ((PROGRESS_TEXT_KEYS as readonly string[]).includes(key)) {
+      result[key as ProgressTextKey] = text(`delivery.progress_text.${key}`, item);
     } else {
       throw new ConfigError(
         `delivery.progress_text.${key} is not a progress text key (${PROGRESS_TEXT_KEYS.join(', ')}, tools)`

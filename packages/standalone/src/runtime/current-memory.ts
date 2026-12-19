@@ -45,11 +45,24 @@ export function currentMemoryReads(
       }
       const q = object(input) ? input : {};
       const direct = name === 'memory.read:record' || name === 'memory.read:provenance';
+      const target = typeof q.memory_id === 'string' ? q.memory_id.trim() : '';
+      // A replaced record answers exactly as a missing one, so a caller cannot tell a retired
+      // record outside its scopes from one that does not exist.
       const absent = () =>
         name === 'memory.read:record'
           ? { record: null }
-          : { status: 'unresolved', events: [], supports: [], unresolved: [] };
-      const target = typeof q.memory_id === 'string' ? q.memory_id.trim() : '';
+          : {
+              memoryId: target,
+              status: 'unresolved',
+              modelRunId: null,
+              contextPacketId: null,
+              events: [],
+              unresolved: [],
+              supports: [],
+              memoryStatus: null,
+              retired: false,
+              reason: 'unknown_memory',
+            };
       if (direct && obsolete(target)) return absent();
       const data = await registration.exec(
         name === 'graph.query' ? { ...q, history: 'current' } : input,

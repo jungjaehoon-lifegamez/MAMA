@@ -211,7 +211,7 @@ describe('turn orders', () => {
   });
 
   it('names the place a message was written', () => {
-    const header = (place: 'common channel' | 'private DM') =>
+    const header = (place: 'common channel' | 'group' | 'private DM') =>
       ownerMessageOrder(
         { messenger: 'telegram', occurredAt: now.getTime(), payload: { text: 'save this rule' } },
         [],
@@ -220,6 +220,7 @@ describe('turn orders', () => {
     expect(header('common channel')).toBe(
       '[owner_message] telegram common channel · 2026-09-29 Tue 01:40 (UTC)'
     );
+    expect(header('group')).toBe('[owner_message] telegram group · 2026-09-29 Tue 01:40 (UTC)');
     expect(header('private DM')).toBe(
       '[owner_message] telegram private DM · 2026-09-29 Tue 01:40 (UTC)'
     );

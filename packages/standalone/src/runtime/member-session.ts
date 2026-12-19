@@ -375,6 +375,7 @@ export function createMemberSession(
     },
   };
   const ownDelivery = createStimulusDelivery({
+    commonChannelId: options.commonChannelId,
     // A room holds no personal records, so the person's skill inventory stays out of it. A DM
     // is told where its readable sources live with its full inventory (the common session's
     // standing text says it), under its own grant and outside the session fingerprint, so a

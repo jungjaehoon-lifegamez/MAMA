@@ -348,7 +348,7 @@ export function ownerMessageOrder(
      * Where the message was written. A common-session turn once told the owner it could not
      * change the owner policy "in this conversation" and asked for the common channel it was in.
      */
-    place?: 'common channel' | 'private DM';
+    place?: 'common channel' | 'group' | 'private DM';
   },
   voice: TurnVoice = OWNER_VOICE
 ): string {

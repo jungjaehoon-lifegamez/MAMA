@@ -314,7 +314,7 @@ rl.on('line', line => {
     }
     if (mode !== 'missing-final') {
       if (mode !== 'progress-delayed') send({jsonrpc:'2.0',method:'item/started',params:{threadId:message.params.threadId,turnId:id,item:{id:'final-'+id,type:'agentMessage',...(mode==='unphased-final'?{}:{phase:'final_answer'}),text:''}}});
-      send({jsonrpc:'2.0',method:'item/agentMessage/delta',params:{threadId:message.params.threadId,turnId:id,itemId:'final-'+id,delta:'hello'}});
+      send({jsonrpc:'2.0',method:'item/agentMessage/delta',params:{threadId:message.params.threadId,turnId:id,itemId:'final-'+id,delta:message.params.input[0].text==='recheck remaining work'?'reviewed':'hello'}});
       send({jsonrpc:'2.0',method:'item/completed',params:{threadId:message.params.threadId,turnId:id,item:{id:'final-'+id,type:'agentMessage',...(mode==='unphased-final'?{}:{phase:'final_answer'}),text:message.params.input[0].text==='recheck remaining work'?'reviewed':'hello'}}});
     }
     // Cumulative totals continue across turns AND child restarts (file-backed
@@ -758,6 +758,7 @@ describe('Story: Codex app-server process', () => {
       expect(onInputDispatch).toHaveBeenCalledOnce();
       expect(onAccepted).toHaveBeenCalledOnce();
       expect(onDelta).toHaveBeenCalledTimes(1);
+      expect(onDelta).toHaveBeenCalledWith('reviewed');
       expect(result).toMatchObject({
         response: 'reviewed',
         usage: { input_tokens: 16, output_tokens: 12, compaction_count: 2 },

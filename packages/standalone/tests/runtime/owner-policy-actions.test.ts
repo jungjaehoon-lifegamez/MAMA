@@ -378,7 +378,11 @@ describe('owner policy actions', () => {
     ]) {
       const provenance = await call('memory.read:provenance', { memory_id: id });
       if (sourceText === null) {
-        expect(provenance).toMatchObject({ status: 'unresolved', events: [] });
+        expect(provenance).toMatchObject({
+          status: 'unresolved',
+          events: [],
+          reason: 'unknown_memory',
+        });
       } else {
         expect(provenance.events).toEqual([
           expect.objectContaining({ connector: 'chat', excerpt: sourceText }),
