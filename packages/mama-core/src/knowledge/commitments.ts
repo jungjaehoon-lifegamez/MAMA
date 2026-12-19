@@ -358,7 +358,8 @@ export function readWork(
         )
         .all() as Array<{ id: string }>
     ).map((row) => row.id);
-    const marks = (values: readonly string[]) => values.map(() => '?').join(', ');
+    // The ids travel as one JSON parameter each: an erasure can mark tens of thousands of
+    // observations, and one bound parameter per id would pass SQLite's variable limit.
     const erasedRows =
       goneMemory.length + goneObservations.length === 0
         ? []
@@ -366,24 +367,25 @@ export function readWork(
             .prepare(
               `SELECT a.commitment_id, a.revision, 0 AS link, '' AS edge_id, 'memory' AS kind, a.record_id AS id
                  FROM commitment_assignments a
-                WHERE a.commitment_id IN (${pageMarks}) AND a.record_id IN (${marks(goneMemory) || "''"})
+                WHERE a.commitment_id IN (${pageMarks})
+                  AND a.record_id IN (SELECT value FROM json_each(?))
                UNION ALL
                SELECT a.commitment_id, a.revision, 1 AS link, e.edge_id, e.object_kind AS kind, e.object_id AS id
                  FROM twin_edges e
                  JOIN commitment_assignments a ON a.record_id = e.subject_id
                 WHERE e.subject_kind = 'memory'
                   AND a.commitment_id IN (${pageMarks})
-                  AND ((e.object_kind = 'memory' AND e.object_id IN (${marks(goneMemory) || "''"}))
+                  AND ((e.object_kind = 'memory' AND e.object_id IN (SELECT value FROM json_each(?)))
                     OR (e.object_kind IN ('observation', 'raw')
-                        AND e.object_id IN (${marks(goneObservations) || "''"})))
+                        AND e.object_id IN (SELECT value FROM json_each(?))))
                 ORDER BY 1, 2, 3, 4`
             )
             .all(
               ...pageIds,
-              ...goneMemory,
+              JSON.stringify(goneMemory),
               ...pageIds,
-              ...goneMemory,
-              ...goneObservations
+              JSON.stringify(goneMemory),
+              JSON.stringify(goneObservations)
             ) as Array<{
             commitment_id: string;
             revision: number;

@@ -78,6 +78,22 @@ describe('knowledge/commitments: reading owner work back', () => {
 
   afterAll(async () => cleanupTestDB(dbPath));
 
+  it('reads work while more records are erased than SQLite binds as variables', async () => {
+    const commitmentId = await createCommitment('erased-many', { title: 'still readable' });
+    const db = getAdapter();
+    const insert = db.prepare(
+      'INSERT INTO decisions (id, topic, decision, erased_at) VALUES (?, ?, ?, 1)'
+    );
+    db.transaction(() => {
+      for (let index = 0; index < 33_000; index += 1) {
+        insert.run(`erased-${index}`, 'erased', 'erased');
+      }
+    });
+    const page = readWork(db, {}, access);
+    expect(page.items.map((item) => item.commitmentId)).toEqual([commitmentId]);
+    expect(page.items[0]?.erasedCitations).toBeUndefined();
+  });
+
   it('folds every revision into the values a reader sees', async () => {
     const commitmentId = await createCommitment('cmd-fold', {
       title: 'Ship the connector',
