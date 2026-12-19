@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.85.0] - 2026-12-20
+
 ### Added
 
 - A person's DM can run its own backend and model (`agent.member_models`); shared rooms keep the
@@ -18,7 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The agent's memory reads leave out superseded and stale records.
-- An owner message header names where it was written: `common channel` or `private DM`.
+- An owner message header names where it was written: the configured `common channel`, another
+  `group`, or a `private DM`.
+- The Viewer still reads saved history (archive, timeline, detail and evidence); a replaced
+  record asked for by id answers as an unknown one.
 - `trello.read` search results name card members instead of showing their ids.
 - A personal agent handing work to a new session keeps the goal in view.
 

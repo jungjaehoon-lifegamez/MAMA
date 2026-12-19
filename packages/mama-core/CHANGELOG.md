@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.12.0] - 2026-12-20
+
+### Added
+
+- `coreActionRegistrations` takes `currentMemoryOnly`: memory search, the timeline and recall
+  graph expansion then leave out superseded and stale records and links to them.
+- The Codex app-server driver reports completed public commentary through `onCommentary` and can
+  run one internal follow-up after completion through `reviewCompletion`.
+
 ### Fixed
 
 - `readWork` reads a page's revisions and erased citations in a few statements instead of one
