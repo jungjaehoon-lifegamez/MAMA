@@ -201,14 +201,17 @@ function workListStatuses(value: unknown): readonly PublicWorkStatus[] | undefin
   if (values.length === 0) {
     throw invalidInput('work.list status must contain at least one status');
   }
-  const statuses = values.map((candidate) => {
+  // "open" names every open status: agents asked for it with "open" and were refused on
+  // most turns, then spent four or five reads walking the statuses one by one.
+  const statuses = values.flatMap((candidate): PublicWorkStatus[] => {
     if (typeof candidate !== 'string') {
       throw invalidInput('work.list status must be a string or an array of strings');
     }
+    if (candidate === 'open') return [...OPEN_WORK_STATUSES];
     if (!WORK_LIST_STATUSES.includes(candidate as PublicWorkStatus)) {
-      throw invalidInput(`work.list status must be one of ${WORK_LIST_STATUSES.join('|')}`);
+      throw invalidInput(`work.list status must be open or one of ${WORK_LIST_STATUSES.join('|')}`);
     }
-    return candidate as PublicWorkStatus;
+    return [candidate as PublicWorkStatus];
   });
   return [...new Set(statuses)];
 }
@@ -1180,7 +1183,7 @@ export function workListActionRegistrations(ports: WorkListPorts): ActionRegistr
       contract: {
         name: 'work.list',
         summary:
-          'Find owner work by what the turn needs: items filtered by status, stage, project, due, changedSince, changedBefore or lastEventBefore (latest source event, for stale work) and ranked by text, in pages of 25 (50 max); overview counts; detail for up to 4 ids with the current record, its 20 newest evidence refs and its 5 newest revisions (history_offset pages older ones). eventSince and eventBefore find what happened in a span by source event time, each item with its revisions there. pipeline returns every open item grouped by stage (rows in the order of its fields: commitmentId, title, status, assignee, deadline as the local due date, latest_change in epoch seconds, latest_event) and ignores limit: read it inside a script that builds the board, not into your context. links for up to 4 ids returns every link from or to the item with its relation, reason, writer, evidence, correction and the other end (item title and status, person, record or observation); follow it to the other item with detail.',
+          'Find owner work by what the turn needs: items filtered by status (open for all open work), stage, project, due, changedSince, changedBefore or lastEventBefore (latest source event, for stale work) and ranked by text, in pages of 25 (50 max); overview counts; detail for up to 4 ids with the current record, its 20 newest evidence refs and its 5 newest revisions (history_offset pages older ones). eventSince and eventBefore find what happened in a span by source event time, each item with its revisions there. pipeline returns every open item grouped by stage (rows in the order of its fields: commitmentId, title, status, assignee, deadline as the local due date, latest_change in epoch seconds, latest_event) and ignores limit: read it inside a script that builds the board, not into your context. links for up to 4 ids returns every link from or to the item with its relation, reason, writer, evidence, correction and the other end (item title and status, person, record or observation); follow it to the other item with detail.',
         inputSchema: {
           type: 'object',
           additionalProperties: false,
@@ -1206,8 +1209,12 @@ export function workListActionRegistrations(ports: WorkListPorts): ActionRegistr
             },
             status: {
               oneOf: [
-                { type: 'string', enum: WORK_LIST_STATUSES },
-                { type: 'array', minItems: 1, items: { type: 'string', enum: WORK_LIST_STATUSES } },
+                { type: 'string', enum: [...WORK_LIST_STATUSES, 'open'] },
+                {
+                  type: 'array',
+                  minItems: 1,
+                  items: { type: 'string', enum: [...WORK_LIST_STATUSES, 'open'] },
+                },
               ],
             },
             stage: { type: 'string' },
