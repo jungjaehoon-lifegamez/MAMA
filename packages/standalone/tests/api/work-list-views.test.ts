@@ -277,6 +277,26 @@ describe('dispatched work.list failures', () => {
 });
 
 describe('progressive work.list views', () => {
+  it('reads every open status with status open, alone or mixed with others', async () => {
+    const reader = makeReader([
+      view(1),
+      view(2),
+      view(3, { withdrawn: true }),
+      view(4, { values: { ...view(4).values, status: 'blocked' } }),
+    ]);
+    const ids = async (status: unknown) =>
+      (
+        (await runWorkListView({ view: 'items', status }, context(reader.readWork))) as {
+          tasks: Array<{ commitmentId: string }>;
+        }
+      ).tasks
+        .map((task) => task.commitmentId)
+        .sort();
+    expect(await ids('open')).toEqual(['commitment-2', 'commitment-4']);
+    expect(await ids(['open', 'done'])).toEqual(['commitment-1', 'commitment-2', 'commitment-4']);
+    expect(await ids(['open', 'pending'])).toEqual(['commitment-2', 'commitment-4']);
+  });
+
   it('finds what happened in a span by event time, each item with its revisions there', async () => {
     const day = Date.parse('2026-09-10T00:00:00Z');
     const next = day + 86_400_000;
@@ -664,14 +684,14 @@ describe('progressive work.list views', () => {
       oneOf: expect.arrayContaining([
         {
           type: 'string',
-          enum: ['pending', 'in_progress', 'review', 'blocked', 'done', 'cancelled'],
+          enum: ['pending', 'in_progress', 'review', 'blocked', 'done', 'cancelled', 'open'],
         },
         {
           type: 'array',
           minItems: 1,
           items: {
             type: 'string',
-            enum: ['pending', 'in_progress', 'review', 'blocked', 'done', 'cancelled'],
+            enum: ['pending', 'in_progress', 'review', 'blocked', 'done', 'cancelled', 'open'],
           },
         },
       ]),

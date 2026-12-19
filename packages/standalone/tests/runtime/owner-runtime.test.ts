@@ -374,6 +374,73 @@ describe('owner runtime assembly', () => {
     }
   });
 
+  it('streams common Telegram progress through the owner mailbox', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'mama-owner-session-start-'));
+    homes.push(home);
+    // The turn stays open until the first progress edit lands (progress waits 3 s before its
+    // first send), so a slow runner cannot end the turn before it.
+    let shown!: () => void;
+    const firstProgress = new Promise<void>((resolve) => (shown = resolve));
+    const progress = vi.fn(async (_ref: string, _text: string) => shown());
+    const runTurn = vi.fn<NonNullable<NativeSessionHandle['runTurn']>>(
+      async (_content, request) => {
+        request?.streamCallbacks?.onInputDispatch?.({
+          backend: 'codex',
+          sessionId: 'owner-thread',
+          inputId: request.nativeInputId!,
+        });
+        request?.streamCallbacks?.onAccepted?.({
+          backend: 'codex',
+          sessionId: 'owner-thread',
+          turnId: 'turn-1',
+        });
+        request?.streamCallbacks?.onCommentary?.('public progress note');
+        request?.streamCallbacks?.onToolUse?.('memory.search', {});
+        await Promise.race([firstProgress, new Promise((resolve) => setTimeout(resolve, 9000))]);
+        return { response: '[ack]', modelRunId: 'run-1' } as never;
+      }
+    );
+    const owner = await createOwnerRuntime({
+      backend: 'codex',
+      model: 'test-model',
+      rawPath: join(home, 'raw'),
+      databasePath: join(home, 'state.db'),
+      socketPath: join(home, 'runtime.sock'),
+      credentialPath: join(home, 'credential'),
+      runtimeRoot: home,
+      timeZone: createTimeZoneSetting('UTC'),
+      workspaceDir: join(home, 'workspace'),
+      ownerPrincipalId: 'owner',
+      agentId: 'agent',
+      onCommonProgress: progress,
+      commonChannelId: '-100',
+      scopes: [{ kind: 'global', id: 'system' }],
+      embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
+      nativeSession: { stop: async () => {}, runTurn },
+      maxTurns: 20,
+      timeout: 10_000,
+    });
+    try {
+      owner.intake.acceptOwnerMessage({
+        id: 'telegram:-100:11',
+        channelKey: '-100',
+        occurredAt: Date.now(),
+        text: 'hello',
+      });
+      await vi.waitFor(
+        () =>
+          expect(progress).toHaveBeenCalledWith(
+            'telegram:-100:11',
+            expect.stringContaining('Memory search')
+          ),
+        { timeout: 10_000 }
+      );
+      expect(progress.mock.calls[0][1]).toContain('public progress note');
+    } finally {
+      await owner.stop();
+    }
+  }, 15_000);
+
   it('starts a session with recent decisions, not the records that amend them', async () => {
     const home = mkdtempSync(join(tmpdir(), 'mama-owner-session-start-'));
     homes.push(home);

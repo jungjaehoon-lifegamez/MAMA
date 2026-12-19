@@ -106,6 +106,48 @@ describe('turn orders', () => {
     expect(block).toContain('Next steps: publish the board');
   });
 
+  it('keeps the goal beside a long next step and points back to the personal handoff', () => {
+    const block = sessionStartBlock(
+      {
+        exchanges: Array.from({ length: 10 }, (_, at) => ({
+          at,
+          owner: at + 'x'.repeat(300),
+          answer: 'reply'.repeat(100),
+        })),
+        checkpoint: {
+          summary: 'Goal A. Keep the anchor. Evidence v4. Unchecked B.' + 'z'.repeat(700),
+          nextSteps: 'Inspect B. ' + 'x'.repeat(800),
+          ageHours: 2,
+        },
+        decisions: [{ topic: 'current', summary: 'Keep A', ageHours: 1 }],
+      },
+      now,
+      { timeZone: 'UTC' },
+      MEMBER_VOICE
+    );
+    expect(block).toContain('Goal A. Keep the anchor. Evidence v4. Unchecked B.');
+    expect(block).toContain('Next steps: Inspect B.');
+    expect(block).toContain('memory.checkpoint.list');
+    expect(block).toContain('prefer newer turns and decisions');
+    expect(block).toContain('Recent decisions:');
+    expect(block.length).toBeLessThanOrEqual(SESSION_START_LIMIT);
+  });
+
+  it('keeps a short checkpoint intact with no truncation warning', () => {
+    const block = sessionStartBlock(
+      {
+        exchanges: [],
+        checkpoint: { summary: 'Goal A', nextSteps: 'Inspect B', ageHours: 0 },
+        decisions: [],
+      },
+      now,
+      { timeZone: 'UTC' },
+      MEMBER_VOICE
+    );
+    expect(block).toContain('Next steps: Inspect B\nGoal A');
+    expect(block).not.toContain('memory.checkpoint.list');
+  });
+
   it('opens an empty session with the time alone', () => {
     const block = sessionStartBlock({ exchanges: [], decisions: [] }, now, {
       timeZone: 'UTC',
@@ -166,6 +208,22 @@ describe('turn orders', () => {
     expect(order).toContain('- [owner rule] report style: point form');
     expect(order).toContain('full report please');
     expect(order).toContain('attachment: name="a.pdf" path="/downloads/a.pdf" size=3 bytes');
+  });
+
+  it('names the place a message was written', () => {
+    const header = (place: 'common channel' | 'group' | 'private DM') =>
+      ownerMessageOrder(
+        { messenger: 'telegram', occurredAt: now.getTime(), payload: { text: 'save this rule' } },
+        [],
+        { timeZone: 'UTC', place }
+      ).split('\n')[0];
+    expect(header('common channel')).toBe(
+      '[owner_message] telegram common channel · 2026-09-29 Tue 01:40 (UTC)'
+    );
+    expect(header('group')).toBe('[owner_message] telegram group · 2026-09-29 Tue 01:40 (UTC)');
+    expect(header('private DM')).toBe(
+      '[owner_message] telegram private DM · 2026-09-29 Tue 01:40 (UTC)'
+    );
   });
 
   it('speaks to a member in its own voice, with no owner label (P3)', () => {

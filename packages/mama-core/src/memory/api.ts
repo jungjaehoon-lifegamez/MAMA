@@ -1657,7 +1657,7 @@ export async function recallMemory(
   // Superseded records are excluded from search, so an active record carries what it replaced:
   // the reader sees the correction and what it corrected. A predecessor is shown only inside the
   // reader's scopes, and marked as replaced.
-  if (matched.length > 0) {
+  if (!options.currentOnly && matched.length > 0) {
     const stmtChain = adapter.prepare(
       `SELECT id, summary, decision FROM decisions WHERE superseded_by = ?`
     );
@@ -1710,7 +1710,7 @@ export async function recallMemory(
       created_at: m.created_at,
       similarity: m.confidence ?? 0.5,
     }));
-    const expanded = await expandWithGraphInAdapter(adapter, candidates);
+    const expanded = await expandWithGraphInAdapter(adapter, candidates, options.currentOnly);
     const primaryIds = new Set(matched.map((m) => m.id));
     let expandedOnly = expanded.filter((e) => !primaryIds.has(e.id));
     let expandedScopeMap = new Map<string, MemoryScopeRef[]>();
@@ -2114,7 +2114,8 @@ export interface SearchCandidate {
 
 export async function expandWithGraphInAdapter(
   adapter: DatabaseAdapter,
-  candidates: SearchCandidate[]
+  candidates: SearchCandidate[],
+  currentOnly = false
 ): Promise<SearchCandidate[]> {
   const graphEnhanced = new Map<string, SearchCandidate>(); // Use Map for deduplication by ID
   const primaryIds = new Set(candidates.map((c: SearchCandidate) => c.id)); // Track primary candidates
@@ -2132,7 +2133,9 @@ export async function expandWithGraphInAdapter(
     }
 
     // 1. The records this one replaced, down its supersedes chain
-    const chain = await queryDecisionGraph(adapter, candidate.topic, candidate.id);
+    const chain = currentOnly
+      ? []
+      : await queryDecisionGraph(adapter, candidate.topic, candidate.id);
     for (const decision of chain) {
       if (isErasedRecord(decision)) continue;
       if (!graphEnhanced.has(decision.id)) {
@@ -2369,6 +2372,7 @@ function applyRecencyBoost(
  * // → "💡 MAMA found 3 related topics:\n1. ..."
  */
 export interface SuggestFunctionOptions extends SearchQualityOptions {
+  currentOnly?: boolean;
   format?: 'json' | 'markdown';
   limit?: number;
   kind?: MemoryKind;
@@ -2419,7 +2423,8 @@ const POINTER_RELATIONS: Record<string, string> = {
 function withLinkPointers<T extends { id: string; related_to?: string | null }>(
   rows: T[],
   adapter: DatabaseAdapter,
-  scopes: readonly MemoryScopeRef[] | undefined
+  scopes: readonly MemoryScopeRef[] | undefined,
+  currentOnly = false
 ): Array<T & { links?: SearchHitLink[] }> {
   const hitIds = rows.filter((row) => !row.related_to).map((row) => row.id);
   if (hitIds.length === 0) return rows;
@@ -2448,7 +2453,8 @@ function withLinkPointers<T extends { id: string; related_to?: string | null }>(
       adapter
         .prepare(
           `SELECT id, topic, decision, status, erased_at FROM decisions
-            WHERE id IN (${otherIds.map(() => '?').join(', ')})`
+            WHERE id IN (${otherIds.map(() => '?').join(', ')})
+            ${currentOnly ? "AND COALESCE(status,'active')='active' AND superseded_by IS NULL" : ''}`
         )
         .all(...otherIds) as Array<{
         id: string;
@@ -2658,6 +2664,7 @@ export async function suggestInAdapter(
     // `recallMemory`. Inside it, the function has its name.
     const bundle = await recallMemory(adapter, userQuestion, {
       includeProfile: false,
+      currentOnly: options.currentOnly,
       topicPrefix: options.topicPrefix,
       limit: limit,
       threshold,
@@ -2746,7 +2753,12 @@ export async function suggestInAdapter(
       const filteredResults = rolledUp.slice(0, limit);
       const mappedResults = filteredResults.map(mapRolledUpResult);
       const limitedResults = withWorkRevision(
-        withLinkPointers(mappedResults.slice(0, limit), adapter, options.scopes),
+        withLinkPointers(
+          mappedResults.slice(0, limit),
+          adapter,
+          options.scopes,
+          options.currentOnly
+        ),
         adapter
       );
 
@@ -2819,7 +2831,7 @@ export async function suggestInAdapter(
           : {}),
       }));
       const limitedRows = withWorkRevision(
-        withLinkPointers(baseRows.slice(0, limit), adapter, options.scopes),
+        withLinkPointers(baseRows.slice(0, limit), adapter, options.scopes, options.currentOnly),
         adapter
       );
 
@@ -3238,6 +3250,7 @@ Example: { "ranking": [2, 0, 4, 1, 3] } means 3rd is most relevant, then 1st, th
  * @returns {Promise<Array|string>} Recent decisions
  */
 export interface ListDecisionsOptions {
+  currentOnly?: boolean;
   limit?: number;
   /** Search pages exclude tombstones before applying their bound; direct listings may show them. */
   excludeErased?: boolean;
@@ -3268,7 +3281,11 @@ export async function listDecisionsInAdapter(
     let decisions;
     const topicPrefix = typeof options.topicPrefix === 'string' ? options.topicPrefix.trim() : '';
     // A prefix read keeps superseded rows: they are the item's earlier rounds.
-    const currency = topicPrefix ? '' : 'AND d.superseded_by IS NULL';
+    const currency = options.currentOnly
+      ? "AND COALESCE(d.status,'active')='active' AND d.superseded_by IS NULL"
+      : topicPrefix
+        ? ''
+        : 'AND d.superseded_by IS NULL';
     const kindClause = options.kind === undefined ? '' : 'AND d.kind = ?';
     const prefixClause = topicPrefix ? "AND d.topic LIKE ? ESCAPE '\\'" : '';
     const prefixParams = topicPrefix ? [topicPrefixLikePattern(topicPrefix)] : [];

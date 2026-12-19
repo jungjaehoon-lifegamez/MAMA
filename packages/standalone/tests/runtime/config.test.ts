@@ -21,6 +21,34 @@ afterEach(() => {
   rmSync(testHome, { recursive: true, force: true });
 });
 
+it('parses personal models without changing common defaults', () => {
+  const input = validConfig();
+  const personal = {
+    peer: { backend: 'claude', model: 'chat-test', effort: 'low' },
+    other: { backend: 'codex', model: 'other-test' },
+  };
+  const config = parseConfig({ ...input, agent: { ...input.agent, member_models: personal } });
+  expect(config.agent.member_models).toEqual(personal);
+  expect(config.agent.backend).toBe('codex');
+  expect(config.agent.model).toBe('model-under-test');
+  expect(parseConfig(input).agent.member_models).toBeUndefined();
+});
+
+it.each([
+  { peer: { backend: 'other', model: 'fixture' } },
+  { peer: { backend: 'codex', model: ' ' } },
+  { peer: { backend: 'codex', model: 'fixture', effort: 'urgent' } },
+  { peer: { backend: 'codex', model: 'fixture', codex_sandbox: 'danger-full-access' } },
+  { owner: { backend: 'claude', model: 'test' } },
+  { ' ': { backend: 'claude', model: 'test' } },
+  [],
+])('rejects an invalid personal model mapping', (member_models) => {
+  const input = validConfig();
+  expect(() => parseConfig({ ...input, agent: { ...input.agent, member_models } })).toThrow(
+    /member_models/
+  );
+});
+
 function validConfig(): W1Config {
   return {
     version: 1,
@@ -382,6 +410,18 @@ describe('W1 runtime configuration', () => {
     expect(() => parseConfig({ ...base, delivery: { interrupted_notice: ' ' } })).toThrow(
       /delivery.interrupted_notice/
     );
+    expect(
+      parseConfig({
+        ...base,
+        delivery: { progress_text: { working: 'Busy', tools: { 'memory.search': 'Recall' } } },
+      }).delivery?.progress_text
+    ).toEqual({ working: 'Busy', tools: { 'memory.search': 'Recall' } });
+    expect(() => parseConfig({ ...base, delivery: { progress_text: { workng: 'Busy' } } })).toThrow(
+      /delivery.progress_text.workng is not a progress text key/
+    );
+    expect(() =>
+      parseConfig({ ...base, delivery: { progress_text: { tools: { 'drive.read': '' } } } })
+    ).toThrow(/delivery.progress_text.tools.drive.read must be nonblank/);
   });
 
   it('reads Drive delivery with the readers the owner names, and refuses a bad reader', () => {

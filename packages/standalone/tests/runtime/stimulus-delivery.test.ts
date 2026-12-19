@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
+import { MEMBER_VOICE } from '../../src/runtime/turn-orders.js';
 import {
   createStimulusDelivery,
   createStimulusIntake,
@@ -91,6 +92,58 @@ async function boot(
 }
 
 describe('one stimulus intake and delivery', () => {
+  it('labels a member room in the configured common channel apart from other groups', async () => {
+    const header = async (sessionKey: string) => {
+      let prompt = '';
+      const delivery = createDelivery({
+        commonChannelId: '-100',
+        member: { principalId: 'member-a', sessionKey, voice: MEMBER_VOICE },
+      });
+      await delivery.deliver(
+        {
+          id: `room-${sessionKey}`,
+          kind: 'owner_message',
+          principalId: 'member-a',
+          channelKey: 'synthetic-channel',
+          stimulusId: 'telegram:-100:7',
+          occurredAt: 1,
+          payload: { text: 'room question', senderPrincipalId: 'member-a' },
+          refs: [],
+          status: 'claimed',
+          attempts: 1,
+          createdAt: 1,
+        } as never,
+        {
+          nativeInputId: `room-${sessionKey}`,
+          resultForReceipt: () => null,
+          run: async (content: Array<{ text?: string }>, request?: NativeInvocationOptions) => {
+            content =
+              (await request?.prepareSessionContent?.({
+                sessionId: 'test-session',
+                isNewSession: false,
+              })) ?? content;
+            prompt = content[0]?.text ?? '';
+            return {} as never;
+          },
+          steer: vi.fn(),
+          wasDispatched: () => false,
+          onInputDispatch: vi.fn(),
+          onAccepted: vi.fn(),
+        } as never
+      );
+      return prompt.split('\n').find((line) => line.startsWith('[member_message]'));
+    };
+    expect(await header('member:member-a:room:telegram:-100')).toMatch(
+      /^\[member_message\] telegram common channel · /
+    );
+    expect(await header('member:member-a:room:telegram:-101')).toMatch(
+      /^\[member_message\] telegram group · /
+    );
+    expect(await header('member:member-a:runtime')).toMatch(
+      /^\[member_message\] telegram private DM · /
+    );
+  });
+
   it('renders owner attachment paths, names, sizes and errors from the intake payload', async () => {
     let accepted: Record<string, unknown> = {};
     const intake = createStimulusIntake(
@@ -147,7 +200,7 @@ describe('one stimulus intake and delivery', () => {
     expect(prompt.split('\n')).toContain(
       'attachment: name="書式.xlsx" path="/downloads/telegram/11_書式.xlsx" size=128 bytes'
     );
-    expect(prompt.split('\n')[0]).toMatch(/^\[owner_message\] telegram · /);
+    expect(prompt.split('\n')[0]).toMatch(/^\[owner_message\] telegram common channel · /);
     expect(prompt.split('\n')).toContain(
       'attachment: name="large.zip" error="Telegram Bot API download limit is 20 MB"'
     );

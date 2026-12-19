@@ -314,8 +314,8 @@ rl.on('line', line => {
     }
     if (mode !== 'missing-final') {
       if (mode !== 'progress-delayed') send({jsonrpc:'2.0',method:'item/started',params:{threadId:message.params.threadId,turnId:id,item:{id:'final-'+id,type:'agentMessage',...(mode==='unphased-final'?{}:{phase:'final_answer'}),text:''}}});
-      send({jsonrpc:'2.0',method:'item/agentMessage/delta',params:{threadId:message.params.threadId,turnId:id,itemId:'final-'+id,delta:'hello'}});
-      send({jsonrpc:'2.0',method:'item/completed',params:{threadId:message.params.threadId,turnId:id,item:{id:'final-'+id,type:'agentMessage',...(mode==='unphased-final'?{}:{phase:'final_answer'}),text:'hello'}}});
+      send({jsonrpc:'2.0',method:'item/agentMessage/delta',params:{threadId:message.params.threadId,turnId:id,itemId:'final-'+id,delta:message.params.input[0].text==='recheck remaining work'?'reviewed':'hello'}});
+      send({jsonrpc:'2.0',method:'item/completed',params:{threadId:message.params.threadId,turnId:id,item:{id:'final-'+id,type:'agentMessage',...(mode==='unphased-final'?{}:{phase:'final_answer'}),text:message.params.input[0].text==='recheck remaining work'?'reviewed':'hello'}}});
     }
     // Cumulative totals continue across turns AND child restarts (file-backed
     // counter), like a real durable thread - pins that resumed-history offsets
@@ -374,6 +374,7 @@ rl.on('line', line => {
     if (earlyTool) return;
     if (mode === 'progress-reasoning') { let ticks=0; const interval=setInterval(()=>{ticks += 1;send({jsonrpc:'2.0',method:'item/completed',params:{threadId:message.params.threadId,turnId:id,item:{id:'reasoning-'+id+'-'+ticks,type:'reasoning',summary:[],content:[]}}});if(ticks===8){clearInterval(interval);complete();}},30); }
     else if (mode === 'progress-delayed') { send({jsonrpc:'2.0',method:'item/started',params:{threadId:message.params.threadId,turnId:id,item:{id:'final-'+id,type:'agentMessage',phase:'final_answer',text:''}}}); let progress=0; const interval=setInterval(()=>{progress += 1;send({jsonrpc:'2.0',method:'item/agentMessage/delta',params:{threadId:message.params.threadId,turnId:id,itemId:'final-'+id,delta:'tick'}});if(progress===4){clearInterval(interval);complete();}},25); }
+    else if (message.params.input[0].text==='hold internal review') return;
     else if (mode === 'delayed') { const interval=setInterval(()=>{if(fs.existsSync(${JSON.stringify(join(root, 'release'))})){clearInterval(interval);complete();}},5); } else if(mode === 'unknown-response') setTimeout(complete,20);
     else if (mode.startsWith('subagent')) {
       const RELEASE_LATE = ${JSON.stringify(join(root, 'release-late'))};
@@ -734,14 +735,74 @@ describe('Story: Codex app-server process', () => {
     }
   });
 
+  it('reviews a candidate once on the same thread with one external receipt and shared usage', async () => {
+    const item = fixture('usage-compaction');
+    const runner = new CodexAppServerProcess(item.options);
+    const reviewCompletion = vi.fn(() => 'recheck remaining work');
+    const onInputDispatch = vi.fn(),
+      onAccepted = vi.fn(),
+      onDelta = vi.fn();
+    try {
+      const result = await runner.prompt('original', {
+        reviewCompletion,
+        onInputDispatch,
+        onAccepted,
+        onDelta,
+      });
+      const turns = messages(item.capture)
+        .filter((x) => x.method === 'turn/start')
+        .map((x) => x.params as { threadId: string; input: { text: string }[] });
+      expect(turns.map((t) => t.input[0].text)).toEqual(['original', 'recheck remaining work']);
+      expect(turns[0].threadId).toBe(turns[1].threadId);
+      expect(reviewCompletion).toHaveBeenCalledOnce();
+      expect(onInputDispatch).toHaveBeenCalledOnce();
+      expect(onAccepted).toHaveBeenCalledOnce();
+      expect(onDelta).toHaveBeenCalledTimes(1);
+      expect(onDelta).toHaveBeenCalledWith('reviewed');
+      expect(result).toMatchObject({
+        response: 'reviewed',
+        usage: { input_tokens: 16, output_tokens: 12, compaction_count: 2 },
+      });
+    } finally {
+      await runner.stop();
+    }
+  });
+  it('uses the same token limit across the draft and review', async () => {
+    const item = fixture('usage-compaction');
+    const runner = new CodexAppServerProcess(item.options);
+    try {
+      await expect(
+        runner.prompt('original', { reviewCompletion: () => 'review' }, { runTokenBudget: 20 })
+      ).rejects.toThrow(/run budget stop/);
+    } finally {
+      await runner.stop();
+    }
+  });
+  it('does not review a failed result or a turn without a final', async () => {
+    const item = fixture('missing-final');
+    const runner = new CodexAppServerProcess(item.options);
+    const reviewCompletion = vi.fn(() => 'review');
+    try {
+      await expect(runner.prompt('original', { reviewCompletion })).rejects.toThrow(/final_answer/);
+      expect(reviewCompletion).not.toHaveBeenCalled();
+    } finally {
+      await runner.stop();
+    }
+  });
+
   it('returns only final_answer when Codex emits commentary before the final message', async () => {
     const item = fixture('commentary-final');
     const runner = new CodexAppServerProcess(item.options);
     const deltas: string[] = [];
+    const reports: string[] = [];
     try {
       await expect(
-        runner.prompt('report', { onDelta: (text) => deltas.push(text) })
+        runner.prompt('report', {
+          onDelta: (text) => deltas.push(text),
+          onCommentary: (text) => reports.push(text),
+        })
       ).resolves.toMatchObject({ response: 'hello' });
+      expect(reports).toEqual(['Checking status...']);
       expect(deltas).toEqual(['hello']);
     } finally {
       await runner.stop();
@@ -1557,15 +1618,21 @@ describe('Story: Codex app-server process', () => {
     const item = fixture('tool-stop');
     const runner = new CodexAppServerProcess(item.options);
 
+    const reviewCompletion = vi.fn(() => 'unexpected review');
     await expect(
-      runner.prompt('hi', undefined, {
-        hostToolBridge: hostBridge(async () => ({
-          content: 'finished',
-          isError: false,
-          stop: true,
-        })),
-      })
+      runner.prompt(
+        'hi',
+        { reviewCompletion },
+        {
+          hostToolBridge: hostBridge(async () => ({
+            content: 'finished',
+            isError: false,
+            stop: true,
+          })),
+        }
+      )
     ).resolves.toMatchObject({ response: '' });
+    expect(reviewCompletion).not.toHaveBeenCalled();
     await runner.stop();
 
     const sent = messages(item.capture);
@@ -2342,6 +2409,26 @@ describe('Story: Codex app-server process', () => {
       await runner.stop();
     }
   );
+
+  it('interrupts the internal review and does not replay a draft or start another review', async () => {
+    const item = fixture();
+    const runner = new CodexAppServerProcess(item.options);
+    try {
+      const answer = runner.prompt('work', { reviewCompletion: () => 'hold internal review' });
+      const stopped = expect(answer).rejects.toBeInstanceOf(NativeTurnStoppedError);
+      await vi.waitFor(
+        () =>
+          expect(messages(item.capture).filter((m) => m.method === 'turn/start')).toHaveLength(2),
+        { timeout: 3000 }
+      );
+      expect(runner.interrupt('session-a')).toBe(true);
+      await stopped;
+      await expect(runner.prompt('next')).resolves.toMatchObject({ response: 'hello' });
+      expect(messages(item.capture).filter((m) => m.method === 'turn/start')).toHaveLength(3);
+    } finally {
+      await runner.stop();
+    }
+  });
 
   it('stops a running turn on request and keeps its thread for the next one', async () => {
     const item = fixture('delayed');

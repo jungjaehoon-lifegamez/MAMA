@@ -1245,6 +1245,37 @@ export class TelegramGateway extends BaseGateway {
     });
   }
 
+  async updateProgress(ref: string, principalId: string | undefined, text: string): Promise<void> {
+    const chatId = /^telegram:(-?[1-9]\d*):\d+$/.exec(ref)?.[1];
+    if (!chatId || !this.activePresenters.has(ref)) return;
+    await this.runInChatQueue(chatId, async () => {
+      const entry = this.messageLedger.get(ref);
+      if (entry?.state !== 'processing' || entry.principalId !== principalId || !this.connected)
+        return;
+      if (principalId === undefined) {
+        // Only common group receipts omit the member binding. Never follow a room handoff.
+        if (
+          !chatId.startsWith('-') ||
+          !this.config.allowedChats?.includes(chatId) ||
+          entry.deliveryTarget !== 'telegram:' + chatId ||
+          this.intake.handedOffTo?.(ref) !== undefined
+        )
+          return;
+      } else {
+        if (chatId.startsWith('-')) return;
+        const person = this.registry.resolveByExternal('telegram', 'private', chatId);
+        if (person?.principalId !== principalId || !this.ownerAllowed(chatId)) return;
+      }
+      const presenter = this.activePresenters.get(ref);
+      if (!presenter) return;
+      try {
+        await presenter.progress(text);
+      } catch {
+        this.log('telegram progress edit failed; final delivery remains pending');
+      }
+    });
+  }
+
   private createResponsePresenter(sourceRef: string, chatId: number): TelegramResponsePresenter {
     if (!this.bot) throw new Error('Telegram gateway not connected');
     return new TelegramResponsePresenter(
@@ -1253,6 +1284,11 @@ export class TelegramGateway extends BaseGateway {
           sendFormattedMessage(this.bot!.api, chatId, content).then((sent) =>
             String(sent.message_id)
           ),
+        editProgress: async (handle, text) => {
+          await this.bot!.api.editMessageText(chatId, Number(handle), text, {
+            link_preview_options: { is_disabled: true },
+          });
+        },
         edit: (handle, content) =>
           editFormattedMessage(this.bot!.api, chatId, Number(handle), content),
         delete: async (handle) => {

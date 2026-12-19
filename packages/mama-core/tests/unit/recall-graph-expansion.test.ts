@@ -57,4 +57,20 @@ describe('F3.3 instance-bound recall graph expansion', () => {
     expect(bundle.memories.map((row) => row.id)).toEqual(['anchor']);
     expect(bundle.graph_context.expanded).toEqual([]);
   });
+  it('can leave replaced summaries out of the recall bundle before expansion', async () => {
+    const db = local.adapter;
+    db.prepare(
+      "INSERT INTO decisions (id,topic,decision,reasoning,confidence,status,kind,created_at,updated_at,superseded_by) VALUES ('prior','prior','retired example','fixture',0.9,'superseded','decision',900,900,'anchor')"
+    ).run();
+    const current = await recallMemory(db, 'needle', {
+      currentOnly: true,
+      limit: 1,
+      includeRelated: true,
+    });
+    expect(current.memories[0]?.id).toBe('anchor');
+    expect(JSON.stringify(current)).not.toContain('retired example');
+    expect(current.graph_context.expanded.map((x) => x.id)).toEqual(['related']);
+    const historical = await recallMemory(db, 'needle', { limit: 1 });
+    expect(historical.memories[0]?.details).toContain('retired example');
+  });
 });

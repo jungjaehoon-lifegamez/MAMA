@@ -274,15 +274,23 @@ export function sessionStartBlock(
   // Kagemusha's checkpoint section: the agent's own hand-off, outranked by newer turns above.
   if (input.checkpoint) {
     const header = `Last checkpoint (${age(input.checkpoint.ageHours)}; prefer newer turns and decisions over it):`;
+    const limit = Math.min(SESSION_START_SECTIONS.checkpoint, room() - header.length - 2);
+    const next = input.checkpoint.nextSteps
+      ? `Next steps: ${oneLine(input.checkpoint.nextSteps)}`
+      : '';
+    const summary = input.checkpoint.summary.split('\n');
+    const full = [next, ...summary].filter(Boolean);
+    // A long proposed action must not displace the goal or the user's constraints.
+    // Keep the full record in the caller's scope. This block is only a preview.
+    const clipped = escapeClosing(full.join('\n')).length > limit;
+    const hint = 'Partial handoff. Read memory.checkpoint.list before resuming.';
+    const budget = clipped ? limit - hint.length - 1 : limit;
     const lines = leadingLines(
-      // The next steps first: a long summary must not push out what the hand-off is for.
-      [
-        ...(input.checkpoint.nextSteps ? [`Next steps: ${input.checkpoint.nextSteps}`] : []),
-        ...input.checkpoint.summary.split('\n'),
-      ],
-      Math.min(SESSION_START_SECTIONS.checkpoint, room() - header.length - 2),
+      clipped && next ? [truncate(escapeClosing(next), Math.floor(budget / 2)), ...summary] : full,
+      budget,
       seen
     );
+    if (clipped && lines.length > 0) lines.push(hint);
     if (lines.length > 0) append(['', header, ...lines].join('\n'));
   }
   // Decisions come last and take what room is left, up to their own budget.
@@ -336,6 +344,11 @@ export function ownerMessageOrder(
     'timeZone' | 'principalRoles' | 'principalDisplayName' | 'commonPrincipalId'
   > & {
     sessionPrincipalId?: string;
+    /**
+     * Where the message was written. A common-session turn once told the owner it could not
+     * change the owner policy "in this conversation" and asked for the common channel it was in.
+     */
+    place?: 'common channel' | 'group' | 'private DM';
   },
   voice: TurnVoice = OWNER_VOICE
 ): string {
@@ -349,7 +362,7 @@ export function ownerMessageOrder(
       ? ` · yours: ${principalLabel(principalId, options)}`
       : '';
   return [
-    `[${voice.messageTag}] ${input.messenger} · ${localNow(input.occurredAt, options.timeZone)} (${options.timeZone})${sender}${yours}`,
+    `[${voice.messageTag}] ${input.messenger}${options.place ? ` ${options.place}` : ''} · ${localNow(input.occurredAt, options.timeZone)} (${options.timeZone})${sender}${yours}`,
     lessonsBlock(lessons, voice),
     text,
     ...attachmentLines(input.payload),

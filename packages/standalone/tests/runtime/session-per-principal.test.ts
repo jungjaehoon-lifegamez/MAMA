@@ -170,6 +170,7 @@ async function fixture(backend: 'codex' | 'claude' = 'codex', withRoot = true) {
     ...(withRoot ? { memberRoot: root } : {}),
     sessionPool: pool,
     createSession: (nativeOptions: NativeSessionOptions) => {
+      const backend = nativeOptions.backend;
       const principal = nativeOptions.principal?.principalId ?? 'owner';
       const started = new Set<string>();
       const model: IModelRunner = {
@@ -1303,3 +1304,52 @@ it('resolves grants after waiting on the shared owner chain and rejects member r
     f.pool.dispose();
   }
 });
+
+it.each(['claude', 'codex'] as const)(
+  'keeps %s in common and room sessions while a personal session uses the other driver',
+  async (common) => {
+    const f = await fixture(common);
+    const alternate = common === 'codex' ? 'claude' : 'codex';
+    f.options.roomChannels = ['-7001'];
+    f.options.memberModels = {
+      [f.member]: { backend: alternate, model: 'personal-model', effort: 'high' },
+    };
+    const runtime = await createOwnerRuntime(f.options);
+    try {
+      expect(f.drivers.get('owner')).toMatchObject({ backend: common, model: 'fixture' });
+      expect(f.drivers.get(f.member)).toMatchObject({
+        backend: alternate,
+        model: 'personal-model',
+        effort: 'high',
+      });
+      const other = createPrincipalRepository(runtime.database.adapter).registerMember({
+        connector: 'telegram',
+        namespace: 'private',
+        externalId: 'second-fixture',
+        now: 5,
+      });
+      await runtime.serveMember(other);
+      expect(f.drivers.get(other)).toMatchObject({ backend: common, model: 'fixture' });
+      const intake = runtime.memberIntake(f.member);
+      intake.acceptOwnerMessage({
+        id: 'fixture:personal-model',
+        channelKey: 'fixture-member',
+        occurredAt: 1,
+        text: 'test',
+      });
+      await vi.waitFor(() => expect(f.turns.some((x) => x.principal === f.member)).toBe(true), {
+        timeout: 5000,
+      });
+      await vi.waitFor(() => expect(intake.isPending!('fixture:personal-model')).toBe(false));
+      const run = runtime.database.adapter
+        .prepare('SELECT model_id, model_provider FROM model_runs WHERE agent_id=?')
+        .get('member-agent:' + f.member);
+      expect(run).toMatchObject({ model_id: 'personal-model', model_provider: alternate });
+      runtime.memberIntake(f.member, '-7001');
+      expect(f.drivers.get(f.member)).toMatchObject({ backend: common, model: 'fixture' });
+    } finally {
+      await runtime.stop();
+      f.pool.dispose();
+    }
+  }
+);

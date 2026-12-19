@@ -231,6 +231,8 @@ export async function runNativePrompt<TToolContext extends HostExecutionContext>
           nativeReceipt = receipt;
           ext?.onAccepted?.(receipt);
         },
+        reviewCompletion: ext?.reviewCompletion,
+        onCommentary: (text: string) => ext?.onCommentary?.(text),
         onDelta: (text: string) => {
           ext?.onDelta?.(text);
         },

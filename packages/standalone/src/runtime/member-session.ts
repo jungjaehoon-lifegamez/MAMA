@@ -1,4 +1,5 @@
 import { deliverPersonalJobResult, type PersonalJobStore } from './personal-jobs.js';
+import { runWithProgress } from './telegram-progress.js';
 import { createSkillTurnContext } from './skills.js';
 import { deliverPersonalNoticeResult, personalNoticePayload } from './personal-notices.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -80,7 +81,21 @@ export function createMemberSession(
   },
   room?: string
 ): MemberSession {
-  const { options, database, rawStore, surface } = ports;
+  const { database, rawStore, surface } = ports;
+  // Always build a room from the shared ports, never from the DM's resolved profile.
+  const profiles = ports.options.memberModels;
+  const profile =
+    room === undefined && profiles && Object.hasOwn(profiles, principalId)
+      ? profiles[principalId]
+      : undefined;
+  const options = profile
+    ? {
+        ...ports.options,
+        backend: profile.backend,
+        model: profile.model,
+        effort: profile.effort ?? ports.options.effort,
+      }
+    : ports.options;
   const agentId = `member-agent:${principalId}`;
   const sessionKey =
     room === undefined ? memberSessionKey(principalId) : memberRoomSessionKey(principalId, room);
@@ -244,7 +259,9 @@ export function createMemberSession(
     });
   let current = create();
   const native: NativeSession = {
-    backend: current.backend,
+    get backend() {
+      return activeRoom?.native.backend ?? current.backend;
+    },
     sessionKey,
     get supportsNativeSubagents() {
       return current.supportsNativeSubagents;
@@ -330,6 +347,26 @@ export function createMemberSession(
       if (stateless) await current.resetSession(key); // Includes an orphan context left by a process crash.
       try {
         activeRequest = request;
+        const ref = request?.sourceMessageRef;
+        const progress = options.onMemberProgress;
+        if (
+          progress &&
+          room === undefined &&
+          !stateless &&
+          key === sessionKey &&
+          request?.source === 'owner_message' &&
+          request.replaySourceEndMs === undefined &&
+          ref &&
+          /^telegram:[1-9]\d*:\d+$/.test(ref) &&
+          readsOwnerRules()
+        ) {
+          return await runWithProgress(
+            request,
+            (text) => progress(ref, principalId, text),
+            (updated) => current.runTurn(content, updated),
+            options.progressText
+          );
+        }
         return await current.runTurn(content, request);
       } finally {
         activeRequest = undefined;
@@ -338,6 +375,7 @@ export function createMemberSession(
     },
   };
   const ownDelivery = createStimulusDelivery({
+    commonChannelId: options.commonChannelId,
     // A room holds no personal records, so the person's skill inventory stays out of it. A DM
     // is told where its readable sources live with its full inventory (the common session's
     // standing text says it), under its own grant and outside the session fingerprint, so a

@@ -343,7 +343,7 @@ describe('common session sender attribution', () => {
         .split('\n')
         .find((line) => line.startsWith('[member_message]'));
       expect(dmHeader).toBe(
-        `[member_message] telegram · 1970-01-01 Thu 00:00 (UTC) · yours: ${f.member} (owner)`
+        `[member_message] telegram private DM · 1970-01-01 Thu 00:00 (UTC) · yours: ${f.member} (owner)`
       );
       expect(dmHeader).not.toContain('fixture-different-sender');
       expect(dmHeader).not.toContain('fixture-user-set-name');
@@ -361,7 +361,7 @@ describe('common session sender attribution', () => {
       const prompt = JSON.parse(f.turns.at(-1)!.prompt) as string;
       const header = prompt.split('\n').find((line) => line.startsWith('[owner_message]'));
       expect(header).toBe(
-        `[owner_message] telegram · 1970-01-01 Thu 00:00 (UTC) · from ${f.member} (owner)`
+        `[owner_message] telegram common channel · 1970-01-01 Thu 00:00 (UTC) · from ${f.member} (owner)`
       );
       expect(prompt).not.toContain('fixture-user-set-name');
       expect(prompt).not.toContain(f.memberDm);

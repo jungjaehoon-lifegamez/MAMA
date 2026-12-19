@@ -16,6 +16,7 @@ import {
   type RecordLink,
   type JudgmentAmendment,
 } from '@jungjaehoon/mama-core/knowledge';
+import { RULE_KINDS } from './guidance.js';
 import { roomChannel } from './principal-access.js';
 import type {
   ActionContext,
@@ -32,7 +33,7 @@ export function holdsOwnerRole(
   return repository.listRoles(principalId).some(({ role }) => role === 'owner');
 }
 
-export const RULE_KINDS = ['lesson', 'preference', 'constraint', 'workflow'] as const;
+export { RULE_KINDS } from './guidance.js';
 const COMMON_RULE_TOOL = 'common-channel-rule';
 
 export const POLICY_UPDATE_ACTION = 'manage.policy.update';

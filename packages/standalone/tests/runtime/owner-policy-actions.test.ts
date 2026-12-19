@@ -369,21 +369,40 @@ describe('owner policy actions', () => {
       { summary: 'Actions need priority', reasoning: 'List actions first.\n' },
       { summary: 'Shorten notices', reasoning: 'List actions first.\nKeep notices brief.\n' },
     ]);
+    // Agents read current memory only: a replaced revision answers as unresolved, and the
+    // current one carries the owner message that produced it.
     for (const [id, sourceText] of [
-      [first.baseRevisionId, firstMessage],
-      [first.revisionId, firstMessage],
+      [first.baseRevisionId, null],
+      [first.revisionId, null],
       [second.revisionId, 'Always keep notices brief.'],
     ]) {
       const provenance = await call('memory.read:provenance', { memory_id: id });
-      expect(provenance.events).toEqual([
-        expect.objectContaining({ connector: 'chat', excerpt: sourceText }),
-      ]);
+      if (sourceText === null) {
+        expect(provenance).toMatchObject({
+          status: 'unresolved',
+          events: [],
+          reason: 'unknown_memory',
+        });
+      } else {
+        expect(provenance.events).toEqual([
+          expect.objectContaining({ connector: 'chat', excerpt: sourceText }),
+        ]);
+      }
       const scopes = database.adapter
         .prepare(
           'SELECT s.kind, s.external_id FROM memory_scope_bindings b JOIN memory_scopes s ON s.id = b.scope_id WHERE b.memory_id = ?'
         )
         .all(id);
       expect(scopes).toEqual([{ kind: 'user', external_id: 'owner-test' }]);
+    }
+    // A padded id answers with the id as given, whether the record is replaced or unknown.
+    for (const id of [` ${first.revisionId} `, ' mem_missing ']) {
+      expect(await call('memory.read:provenance', { memory_id: id })).toMatchObject({
+        memoryId: id,
+        status: 'unresolved',
+        reason: 'unknown_memory',
+        events: [],
+      });
     }
     const record = await call('memory.read:record', { memory_id: second.revisionId });
     expect(JSON.stringify(record)).toContain('Shorten notices');

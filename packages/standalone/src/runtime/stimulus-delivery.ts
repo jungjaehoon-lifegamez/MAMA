@@ -118,6 +118,8 @@ export interface StimulusDeliveryOptions {
   readNoticeRef?: (ref: NoticeRef) => Promise<boolean>;
   retirePersonalJobText?: (operationId: string) => void;
   member?: { principalId: string; sessionKey: string; voice: TurnVoice };
+  /** The configured common channel; a member room elsewhere is labelled a group. */
+  commonChannelId?: string;
   wikiEnabled?: boolean;
   formattingRoutes?: { reports: string; notifications: string };
   timeZone: TimeZoneSetting;
@@ -602,6 +604,17 @@ async function planTurn(row: MailboxRow, options: StimulusDeliveryOptions): Prom
             principalDisplayName: options.principalDisplayName,
             commonPrincipalId: options.commonPrincipalId,
             sessionPrincipalId: options.member?.principalId,
+            place:
+              options.member === undefined
+                ? 'common channel'
+                : !options.member.sessionKey.includes(':room:')
+                  ? 'private DM'
+                  : options.commonChannelId !== undefined &&
+                      options.member.sessionKey.endsWith(
+                        `:room:telegram:${options.commonChannelId}`
+                      )
+                    ? 'common channel'
+                    : 'group',
           },
           options.member?.voice
         ),

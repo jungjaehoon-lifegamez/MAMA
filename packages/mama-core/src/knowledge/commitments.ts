@@ -316,21 +316,94 @@ export function readWork(
   const items: CommitmentView[] = [];
   // Bounded revisions leave the fold once the read time reaches their bound.
   const readTime = asOf ?? Date.now();
-  for (const row of pageRows) {
-    const assignments = adapter
+  // One read for the page's revisions and one for the erased records they name or link to,
+  // instead of one statement per revision and per link: a board of 854 items ran 154,976.
+  const pageIds = pageRows.map((row) => row.commitment_id);
+  const pageMarks = pageIds.map(() => '?').join(', ');
+  const assignmentsByItem = new Map<string, AssignmentRow[]>();
+  const erasedByItem = new Map<string, Array<{ revision: number; ref: WorkReference }>>();
+  if (pageIds.length > 0) {
+    const assignmentRows = adapter
       .prepare(
-        asOf === null
-          ? `SELECT assignment.*, judgment.event_datetime AS judgment_event_datetime
-             FROM commitment_assignments assignment
-             JOIN decisions judgment ON judgment.id = assignment.record_id
-             WHERE assignment.commitment_id = ? ORDER BY assignment.revision ASC`
-          : `SELECT assignment.*, judgment.event_datetime AS judgment_event_datetime FROM commitment_assignments assignment
-              JOIN decisions judgment ON judgment.id = assignment.record_id
-              WHERE assignment.commitment_id = ?
-                AND COALESCE(assignment.applies_from, judgment.event_datetime, assignment.created_at) <= ?
-              ORDER BY assignment.revision ASC`
+        `SELECT assignment.*, judgment.event_datetime AS judgment_event_datetime
+           FROM commitment_assignments assignment
+           JOIN decisions judgment ON judgment.id = assignment.record_id
+          WHERE assignment.commitment_id IN (${pageMarks})${
+            asOf === null
+              ? ''
+              : `
+            AND COALESCE(assignment.applies_from, judgment.event_datetime, assignment.created_at) <= ?`
+          }
+          ORDER BY assignment.commitment_id, assignment.revision ASC`
       )
-      .all(...(asOf === null ? [row.commitment_id] : [row.commitment_id, asOf])) as AssignmentRow[];
+      .all(...pageIds, ...(asOf === null ? [] : [asOf])) as AssignmentRow[];
+    for (const assignment of assignmentRows) {
+      const list = assignmentsByItem.get(assignment.commitment_id);
+      if (list) list.push(assignment);
+      else assignmentsByItem.set(assignment.commitment_id, [assignment]);
+    }
+    // Erasure is rare: read the erased ids first, and only when there are any, find this page's
+    // revisions that are one or link to one. Driving from the page's links instead read every
+    // edge of every revision (about 700 ms on 854 items). These are the only references the
+    // per-reference checks below can answer for.
+    const goneMemory = (
+      adapter.prepare('SELECT id FROM decisions WHERE erased_at IS NOT NULL').all() as Array<{
+        id: string;
+      }>
+    ).map((row) => row.id);
+    const goneObservations = (
+      adapter
+        .prepare(
+          'SELECT observation_id AS id FROM observation_versions WHERE erased_at IS NOT NULL'
+        )
+        .all() as Array<{ id: string }>
+    ).map((row) => row.id);
+    // The ids travel as one JSON parameter each: an erasure can mark tens of thousands of
+    // observations, and one bound parameter per id would pass SQLite's variable limit.
+    const erasedRows =
+      goneMemory.length + goneObservations.length === 0
+        ? []
+        : (adapter
+            .prepare(
+              `SELECT a.commitment_id, a.revision, 0 AS link, '' AS edge_id, 'memory' AS kind, a.record_id AS id
+                 FROM commitment_assignments a
+                WHERE a.commitment_id IN (${pageMarks})
+                  AND a.record_id IN (SELECT value FROM json_each(?))
+               UNION ALL
+               SELECT a.commitment_id, a.revision, 1 AS link, e.edge_id, e.object_kind AS kind, e.object_id AS id
+                 FROM twin_edges e
+                 JOIN commitment_assignments a ON a.record_id = e.subject_id
+                WHERE e.subject_kind = 'memory'
+                  AND a.commitment_id IN (${pageMarks})
+                  AND ((e.object_kind = 'memory' AND e.object_id IN (SELECT value FROM json_each(?)))
+                    OR (e.object_kind IN ('observation', 'raw')
+                        AND e.object_id IN (SELECT value FROM json_each(?))))
+                ORDER BY 1, 2, 3, 4`
+            )
+            .all(
+              ...pageIds,
+              JSON.stringify(goneMemory),
+              ...pageIds,
+              JSON.stringify(goneMemory),
+              JSON.stringify(goneObservations)
+            ) as Array<{
+            commitment_id: string;
+            revision: number;
+            kind: string;
+            id: string;
+          }>);
+    for (const row of erasedRows) {
+      const entry = {
+        revision: row.revision,
+        ref: { kind: row.kind, id: row.id } as WorkReference,
+      };
+      const list = erasedByItem.get(row.commitment_id);
+      if (list) list.push(entry);
+      else erasedByItem.set(row.commitment_id, [entry]);
+    }
+  }
+  for (const row of pageRows) {
+    const assignments = assignmentsByItem.get(row.commitment_id) ?? [];
     if (assignments.length === 0) {
       // Bounded away entirely: the commitment had not been created at `asOf`.
       continue;
@@ -352,20 +425,12 @@ export function readWork(
     const head = revisions[revisions.length - 1];
     const lastApplying = applying[applying.length - 1] ?? head;
     const erasedCitations = new Map<string, ErasedRecord>();
-    for (const revision of revisions) {
-      const references: WorkReference[] = [revision.recordRef];
-      const links = adapter
-        .prepare(
-          `SELECT object_kind AS kind, object_id AS id FROM twin_edges
-        WHERE subject_kind='memory' AND subject_id=? ORDER BY edge_id`
-        )
-        .all(revision.recordRef.id) as WorkReference[];
-      references.push(...links);
-      for (const ref of references) {
-        if (!referenceExists(adapter, ref, admitted)) continue;
-        const erased = erasedReference(adapter, ref);
-        if (erased) erasedCitations.set(erased.id, erased);
-      }
+    const present = new Set(revisions.map((revision) => revision.revision));
+    for (const { revision, ref } of erasedByItem.get(row.commitment_id) ?? []) {
+      if (!present.has(revision)) continue;
+      if (!referenceExists(adapter, ref, admitted)) continue;
+      const erased = erasedReference(adapter, ref);
+      if (erased) erasedCitations.set(erased.id, erased);
     }
     items.push({
       ...(erasedCitations.size > 0 ? { erasedCitations: [...erasedCitations.values()] } : {}),
