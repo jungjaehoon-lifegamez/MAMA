@@ -828,7 +828,8 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
     const sendOwnerNotice = async (text: string, key: string): Promise<void> => {
       const selected = gateways.get(config.delivery?.notifications ?? 'telegram');
       if (!selected) throw new Error('Notification delivery messenger is not available');
-      await selected.sendToOwner(text, key);
+      // A send that may not have arrived goes out again under the same key on the next try.
+      await selected.sendToOwner(text, key, { resendUncertain: true });
     };
     const refusalText = (reason: 'usage_limit' | 'sign_in'): string =>
       reason === 'usage_limit'
@@ -1590,9 +1591,11 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
           Boolean(
             owner!.database.adapter
               .prepare(
-                `SELECT 1 FROM mailbox_inputs m LEFT JOIN native_input_deliveries n ON n.input_id = m.id WHERE m.principal_id = ? AND m.kind = 'scheduled' AND m.channel_key = 'schedule' AND m.status IN ('pending', 'claimed') AND (n.state IS NULL OR n.state != 'uncertain' OR (json_extract(m.payload_json, '$.report') = ? AND json_extract(m.payload_json, '$.hourKey') = ? AND EXISTS (SELECT 1 FROM native_turn_results r WHERE r.receipt_json = n.receipt_json AND r.principal_id = m.principal_id))) LIMIT 1`
+                `SELECT 1 FROM mailbox_inputs m LEFT JOIN native_input_deliveries n ON n.input_id = m.id WHERE m.principal_id = ? AND m.kind = 'scheduled' AND m.channel_key = 'schedule' AND m.status IN ('pending', 'claimed') AND (n.state IS NULL OR n.state != 'uncertain' OR (json_extract(m.payload_json, '$.report') = ? AND json_extract(m.payload_json, '$.hourKey') = ? AND EXISTS (SELECT 1 FROM native_turn_results r WHERE r.receipt_json = n.receipt_json AND r.principal_id = m.principal_id))) AND NOT (? != 'daily' AND m.status = 'pending' AND json_extract(m.payload_json, '$.report') IN ('full', 'reminder') AND json_extract(m.payload_json, '$.hourKey') != ?) LIMIT 1`
               )
-              .get(OWNER_PRINCIPAL_ID, report, hourKey)
+              // A waiting reminder or full report of an earlier hour does not hold this hour's
+              // back: delivery skips the stale one, so the latest is queued alongside it.
+              .get(OWNER_PRINCIPAL_ID, report, hourKey, report, hourKey)
           ),
         sendToOwner: (text, key, sendOptions) =>
           gateways.get(reportRoute)!.sendToOwner(text, key, sendOptions),

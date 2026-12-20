@@ -258,6 +258,8 @@ interface PendingTurn {
   steered?: boolean;
   /** The turn started a child agent, whose work the parent's maps do not show. */
   delegated?: boolean;
+  /** The turn called an MCP tool, including servers the native observation list leaves out. */
+  calledMcp?: boolean;
   resolve: (result: PromptResult) => void;
   reject: (error: Error) => void;
 }
@@ -827,14 +829,18 @@ export class CodexAppServerProcess {
           intentionalStop: false,
         };
         const review = callbacks?.reviewCompletion;
-        // From here a turn reads the thread; a failure before this leaves its record alone.
-        turnThreadId = state.threadId;
         const result = await this.startTurn(
           run,
           state.threadId,
           turnText,
           {
             ...callbacks,
+            // Once the input is dispatched a turn reads the thread; a failure before that
+            // leaves the stored record alone.
+            onInputDispatch: (receipt) => {
+              callbacks?.onInputDispatch?.(receipt);
+              turnThreadId = state.threadId;
+            },
             // A candidate may be replaced. Publish only the accepted answer.
             onDelta: review ? undefined : callbacks?.onDelta,
             onAccepted: (receipt) => {
@@ -1936,6 +1942,7 @@ export class CodexAppServerProcess {
         this.refreshTurnIdleTimeout(turn);
         return;
       }
+      if (item?.type === 'mcpToolCall') turn.calledMcp = true;
       if (nativeItemName(item) === null) {
         return;
       }
@@ -2054,6 +2061,7 @@ export class CodexAppServerProcess {
         refusal &&
         !turn.steered &&
         !delegated &&
+        !turn.calledMcp &&
         turn.nativeItems.size === 0 &&
         turn.toolCallResults.size === 0
       ) {

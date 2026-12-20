@@ -345,8 +345,9 @@ rl.on('line', line => {
     send({jsonrpc:'2.0',method:'thread/tokenUsage/updated',params:{threadId:message.params.threadId,turnId:id,tokenUsage:{last:{inputTokens:3,outputTokens:2,cachedInputTokens:1},total:{inputTokens:3+8*useq,outputTokens:2+6*useq,cachedInputTokens:1+3*useq}}}});
     send({jsonrpc:'2.0',method:'thread/tokenUsage/updated',params:{threadId:message.params.threadId,turnId:id,tokenUsage:{last:{inputTokens:5,outputTokens:4,cachedInputTokens:2},total:{inputTokens:8+8*useq,outputTokens:6+6*useq,cachedInputTokens:3+3*useq}}}});
     }
+    if (mode === 'mcp-usage-limit') send({jsonrpc:'2.0',method:'item/started',params:{threadId:message.params.threadId,turnId:id,item:{type:'mcpToolCall',id:'mcp-1',server:'external',tool:'write',status:'inProgress'}}});
     if (mode === 'usage-limit' || mode === 'native-effects-usage-limit') send({jsonrpc:'2.0',method:'account/rateLimits/updated',params:{rateLimits:{limitId:null,primary:{usedPercent:100,windowDurationMins:10080,resetsAt:4102444800},secondary:{usedPercent:40,windowDurationMins:300,resetsAt:4102400000}}}});
-    const refusal=mode==='usage-limit'||mode==='native-effects-usage-limit'||(mode==='review-refused'&&useq>=1)?'usageLimitExceeded':mode==='signed-out'?'unauthorized':null;
+    const refusal=mode==='usage-limit'||mode==='native-effects-usage-limit'||mode==='mcp-usage-limit'||(mode==='review-refused'&&useq>=1)?'usageLimitExceeded':mode==='signed-out'?'unauthorized':null;
     const status=['failed','native-effects-failed','native-effects-pending'].includes(mode)||refusal ? 'failed' : mode === 'interrupted' ? 'interrupted' : 'completed';
     const error=status==='failed'?{message:refusal?'You have hit your usage limit.':'turn boom',codexErrorInfo:refusal,additionalDetails:null}:null;
     send({jsonrpc:'2.0',method:'turn/completed',params:{threadId:message.params.threadId,turn:fullTurn(id,status,error)}});
@@ -3500,6 +3501,18 @@ describe('a turn the provider refused', () => {
       expect(failure).toBeInstanceOf(Error);
       expect(failure).not.toBeInstanceOf(NativeTurnRefusedError);
       expect(messages(item.capture).filter((x) => x.method === 'turn/start')).toHaveLength(2);
+    } finally {
+      await proc.stop();
+    }
+  });
+
+  it('keeps a refusal after an external MCP tool ran as an ordinary failure', async () => {
+    const item = fixture('mcp-usage-limit');
+    const proc = new CodexAppServerProcess(item.options);
+    try {
+      const failure = await proc.prompt('hi').catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).not.toBeInstanceOf(NativeTurnRefusedError);
     } finally {
       await proc.stop();
     }
