@@ -19,7 +19,7 @@ Rules: [AGENTS.md](../../AGENTS.md). Keep this plan under 200 lines and each che
 - 1.0 W2.3 and W2.4 are proven on the clean macOS account (2026-11-14): update from the CLI and from `/update` with the backend signed out, rollback from a candidate that fails to boot, the drain during a running turn, and the managed Node moved and a cut-off move undone ([step 4](checks.md#w24-step-4-update-signed-out-backend-and-rollback-on-the-clean-account-2026-11-14), [step 5](checks.md#w24-step-5-moving-the-managed-node-on-the-clean-account-2026-11-14)); step 3 found that members' shells could not run MAMA's Node, fixed in #563. Step 6 (Gmail from the conversation) waits for Q3, and legs B and C are G1 runs (owner, 2026-11-14; [install.md](work/install.md#live-proof)).
 - 1.0 closed 47 of 47 on 2026-11-16 with mama-os 0.82.0 ([check](checks.md#e2-e3-t5-s2-x4-and-release-0820-579-580-2026-11-16)). Docker is out of 1.0 and the parts never used live are marked experimental (owner, 2026-11-16). G2 is still open: `mama update` on the WSL install.
 - Approvals: any turn proposes a write, an owner decides it on a card in the common group, and the host runs it once ([design](work/approvals.md), [check](checks.md#approvals-a1a9-585-2026-11-17)). Released in mama-os 0.83.0 on 2026-11-17 with `google.calendar.write` ([check](checks.md#decider-names-and-release-0830-586-587-2026-11-17)).
-- Deployed from main since 0.83.0 and not released: Chatwork and Slack sends through cards (#588), personal accounts (#589), personal sources ([design](work/personal-connectors.md), #590) and the Linux install fix (#591). Next: the owner's live checks, then the release. They are C8 (a personal source connected from a DM, collected and named in a personal report), a personal account connected and one DM send approved on it, and the first real Chatwork or Slack send (Slack's bot needs `chat:write`).
+- Released since: Chatwork and Slack sends through cards (#588), personal accounts (#589), personal sources ([design](work/personal-connectors.md), #590) and the Linux install fix (#591) in 0.84.0 (2026-11-26); paged work reads, progress text and current-only memory (#595) in 0.85.0 (2026-12-20). Open: dependency patches (#598) and the record-order fix (#599). The owner's live checks are still to do: C8 (a personal source connected from a DM, collected and named in a personal report), a personal account connected and one DM send approved on it, the first real Chatwork or Slack send (Slack's bot needs `chat:write`), and one owner turn on 0.85.0.
 
 ## Owner checks
 
@@ -121,6 +121,10 @@ decided to link. The agent reads them through `graph.query`. Jev, when the owner
     C1–C7 are built and deployed ([approvals.md](work/approvals.md),
     [personal-connectors.md](work/personal-connectors.md)). Left: the owner's live checks above (C8
     among them), attachments in personal sources, and Google writes from a DM (G1 in approvals.md).
+12. Remote work (owner, 2026-12-20): MAMA's agent hands work to the CLI sessions on the owner's
+    other machine and records their results on the work item ([work list](work/remote-work.md)).
+    R0 is the owner decision in AGENTS.md; R2 (a session's report reaching the ledger) comes
+    before R3 (orders and the runner).
 
 ## Waiting
 
