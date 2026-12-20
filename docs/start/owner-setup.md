@@ -315,14 +315,17 @@ On Linux, the install command's one administrator step does not run on this path
 yourself, before setup, or setup stops at each missing part and names it:
 
 ```bash
+sudo apt-get update
 sudo apt-get install -y bubblewrap socat python3-venv
+sudo install -d -m 0755 /var/lib/mama
 sudo install -d -o "$USER" -m 0700 /var/lib/mama/"$USER"
 sudo loginctl enable-linger "$USER"
 ```
 
 `bubblewrap` and `socat` are Claude's shell sandbox, and setup refuses a Claude backend without
 them. `python3-venv` is for the document tools. `/var/lib/mama/<you>` holds member workspaces and
-the document tools, and linger keeps MAMA running after you log out.
+the document tools, inside a `/var/lib/mama` that root owns, as the install command makes it.
+Linger keeps MAMA running after you log out.
 
 Then you or your agent run setup with its variables, and setup goes on as above from the setup
 page:
