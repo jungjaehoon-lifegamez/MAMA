@@ -71,9 +71,17 @@ export function batchRecorded(
       .get(...batch.observationRefs);
     if (revised !== undefined) return true;
   }
-  const ownOrders = Array.from({ length: RECORD_ORDER_MAX_ATTEMPTS }, (_, index) =>
-    recordOrderId(batch.deltaStimulusId, index + 1)
-  );
+  // The batch's own orders: the first attempts by id, and any later one among the orders given
+  // (a batch whose turns failed is ordered past RECORD_ORDER_MAX_ATTEMPTS).
+  const ownPrefix = recordOrderId(batch.deltaStimulusId, 0).slice(0, -1);
+  const ownOrders = [
+    ...new Set([
+      ...Array.from({ length: RECORD_ORDER_MAX_ATTEMPTS }, (_, index) =>
+        recordOrderId(batch.deltaStimulusId, index + 1)
+      ),
+      ...carryingOrders.filter((id) => id.startsWith(ownPrefix)),
+    ]),
+  ];
   if (noUpdateIn(adapter, ownOrders, null)) return true;
   const carrying = [...new Set(carryingOrders)].filter((id) => !ownOrders.includes(id));
   return carrying.length > 0 && noUpdateIn(adapter, carrying, batch.observationRefs);
@@ -90,6 +98,36 @@ function noUpdateIn(
     orderRunIds(adapter, orderIds),
     cites === null ? null : { field: 'observationRefs', values: cites }
   );
+}
+
+/**
+ * How many of these orders the model answered: a turn of their own that committed, or that
+ * failed after the model produced output (7 of the 361 failed record-order runs by 2026-12-20).
+ * A turn that failed with no output (the backend was down or out of quota) made no attempt at
+ * recording, so it does not count toward RECORD_ORDER_MAX_ATTEMPTS. On 2026-12-11 a usage limit
+ * failed every order for an hour, and 16 batches used their three attempts in ten minutes with
+ * no model reading them.
+ */
+function answeredOrders(adapter: DatabaseAdapter, orderIds: readonly string[]): number {
+  if (orderIds.length === 0) return 0;
+  const row = adapter
+    .prepare(
+      `SELECT count(DISTINCT json_extract(input_refs_json, '$.sourceMessageRef')) AS n
+         FROM model_runs
+        WHERE parent_model_run_id IS NULL
+          AND (status = 'committed' OR (status = 'failed' AND coalesce(output_tokens, 0) > 0))
+          AND json_extract(input_refs_json, '$.sourceMessageRef') IN (${orderIds.map(() => '?').join(',')})`
+    )
+    .get(...orderIds) as { n: number } | undefined;
+  return row?.n ?? 0;
+}
+
+/** No line of the batch came in within the day recovery reads. */
+function batchStale(batch: RecordOrderBatch, nowMs: number): boolean {
+  return !batch.lines.some((line) => {
+    const at = Date.parse(line.sourceAt);
+    return Number.isFinite(at) && nowMs - at <= RECOVERY_WINDOW_MS;
+  });
 }
 
 export interface RecordOrders extends RecordOrderPort {
@@ -330,13 +368,31 @@ export function createRecordOrders(options: RecordOrdersOptions): RecordOrders {
       return;
     }
     if (batch.attempt >= RECORD_ORDER_MAX_ATTEMPTS) {
-      options.onEvent?.({
-        type: 'lost',
-        deltaStimulusId: batch.deltaStimulusId,
-        attempt: batch.attempt,
-        reason,
-      });
-      return;
+      // Every order that included the batch, not only the ones this check was given.
+      const all = [
+        ...new Set([
+          ...(storedBatches(options.adapter).get(batch.deltaStimulusId)?.orders ?? []),
+          ...orders,
+        ]),
+      ];
+      const lost =
+        answeredOrders(options.adapter, all) >= RECORD_ORDER_MAX_ATTEMPTS
+          ? reason
+          : // Past its regular attempts the batch is kept only by turns that failed. The same day
+            // as onDeltaLost bounds that: an older batch would put stale facts back, and a batch
+            // whose own content fails the backend would otherwise be ordered forever.
+            batchStale(batch, Date.now())
+            ? `${reason}; its messages came in more than a day ago`
+            : null;
+      if (lost !== null) {
+        options.onEvent?.({
+          type: 'lost',
+          deltaStimulusId: batch.deltaStimulusId,
+          attempt: batch.attempt,
+          reason: lost,
+        });
+        return;
+      }
     }
     options.onEvent?.({
       type: 'waiting',

@@ -102,6 +102,21 @@ function noUpdate(
     );
 }
 
+// The order's own turn, as the runtime leaves it: committed when the model answered, failed when
+// the backend did not, or failed with output when the model answered and the turn then failed.
+function turn(
+  adapter: Awaited<ReturnType<typeof database>>,
+  orderId: string,
+  status: 'committed' | 'failed',
+  outputTokens: number | null = null
+) {
+  adapter
+    .prepare(
+      `INSERT INTO model_runs (model_run_id, status, created_at, input_refs_json, output_tokens) VALUES (?, ?, 1, ?, ?)`
+    )
+    .run(`turn-${orderId}`, status, JSON.stringify({ sourceMessageRef: orderId }), outputTokens);
+}
+
 function orders(adapter: Awaited<ReturnType<typeof database>>) {
   const accepted: Array<Omit<Stimulus, 'principalId'>> = [];
   const events: RecordOrderEvent[] = [];
@@ -367,6 +382,11 @@ describe('record orders', () => {
       'claimed',
       'uncertain'
     );
+    // The stub accept stored nothing: the earlier orders, as the mailbox would hold them.
+    for (let attempt = 1; attempt < RECORD_ORDER_MAX_ATTEMPTS; attempt += 1)
+      store(adapter, recordOrderPayload(delta, attempt), 'acked');
+    for (let attempt = 1; attempt <= RECORD_ORDER_MAX_ATTEMPTS; attempt += 1)
+      turn(adapter, `record:${delta.stimulusId}:${attempt}`, 'committed');
     await port.onLost(last, 'uncertain after restart');
     expect(events[2]).toMatchObject({
       type: 'lost',
@@ -456,6 +476,115 @@ describe('record orders', () => {
     port.enqueueFirst(deltaRow(later));
     expect(accepted[0]!.payload).toEqual(recordOrderPayload(later, 1));
     expect(events[1]).toEqual({ type: 'recorded', deltaStimulusId: delta.stimulusId, attempt: 1 });
+  });
+
+  it('keeps a batch whose three orders all failed at the backend, and orders it a fourth time', async () => {
+    const adapter = await database();
+    for (let attempt = 1; attempt <= RECORD_ORDER_MAX_ATTEMPTS; attempt += 1) {
+      store(adapter, recordOrderPayload(delta, attempt), 'acked');
+      turn(adapter, `record:${delta.stimulusId}:${attempt}`, 'failed');
+    }
+    const { port, accepted, events, tick } = orders(adapter);
+    port.recover();
+    expect(events).toEqual([
+      expect.objectContaining({ type: 'waiting', attempt: RECORD_ORDER_MAX_ATTEMPTS }),
+    ]);
+    tick();
+    expect(accepted.map((stimulus) => stimulus.id)).toEqual([
+      `record:${delta.stimulusId}:${RECORD_ORDER_MAX_ATTEMPTS + 1}`,
+    ]);
+  });
+
+  it('counts only answered orders: one failed turn among three leaves an attempt', async () => {
+    const adapter = await database();
+    for (let attempt = 1; attempt <= RECORD_ORDER_MAX_ATTEMPTS; attempt += 1) {
+      store(adapter, recordOrderPayload(delta, attempt), 'acked');
+      turn(
+        adapter,
+        `record:${delta.stimulusId}:${attempt}`,
+        attempt === 2 ? 'failed' : 'committed'
+      );
+    }
+    const first = orders(adapter);
+    first.port.recover();
+    expect(first.events).toEqual([expect.objectContaining({ type: 'waiting' })]);
+    first.port.stop();
+
+    const fourth = RECORD_ORDER_MAX_ATTEMPTS + 1;
+    store(adapter, recordOrderPayload(delta, fourth), 'acked');
+    turn(adapter, `record:${delta.stimulusId}:${fourth}`, 'committed');
+    const second = orders(adapter);
+    second.port.recover();
+    expect(second.events).toEqual([expect.objectContaining({ type: 'lost', attempt: fourth })]);
+    expect(second.timers).toEqual([]);
+  });
+
+  it('loses a batch at start once the model answered three orders without recording it', async () => {
+    const adapter = await database();
+    for (let attempt = 1; attempt <= RECORD_ORDER_MAX_ATTEMPTS; attempt += 1) {
+      store(adapter, recordOrderPayload(delta, attempt), 'acked');
+      turn(adapter, `record:${delta.stimulusId}:${attempt}`, 'committed');
+    }
+    const { port, events, timers } = orders(adapter);
+    port.recover();
+    expect(events).toEqual([
+      expect.objectContaining({ type: 'lost', attempt: RECORD_ORDER_MAX_ATTEMPTS }),
+    ]);
+    expect(timers).toEqual([]);
+  });
+
+  it('counts a turn that failed after the model produced output as an attempt', async () => {
+    const adapter = await database();
+    for (let attempt = 1; attempt <= RECORD_ORDER_MAX_ATTEMPTS; attempt += 1) {
+      store(adapter, recordOrderPayload(delta, attempt), 'acked');
+      turn(adapter, `record:${delta.stimulusId}:${attempt}`, 'failed', attempt === 3 ? 0 : 120);
+    }
+    const first = orders(adapter);
+    first.port.recover();
+    expect(first.events).toEqual([expect.objectContaining({ type: 'waiting' })]);
+    first.port.stop();
+
+    const fourth = RECORD_ORDER_MAX_ATTEMPTS + 1;
+    store(adapter, recordOrderPayload(delta, fourth), 'acked');
+    turn(adapter, `record:${delta.stimulusId}:${fourth}`, 'failed', 80);
+    const second = orders(adapter);
+    second.port.recover();
+    expect(second.events).toEqual([expect.objectContaining({ type: 'lost', attempt: fourth })]);
+    expect(second.timers).toEqual([]);
+  });
+
+  it('clears a batch by a plain no-update in its own fourth order', async () => {
+    const adapter = await database();
+    const fourth = `record:${delta.stimulusId}:${RECORD_ORDER_MAX_ATTEMPTS + 1}`;
+    noUpdate(adapter, fourth, false);
+    const batch = recordOrderPayload(delta, RECORD_ORDER_MAX_ATTEMPTS + 1);
+    expect(batchRecorded(adapter, batch, [fourth])).toBe(true);
+  });
+
+  it('loses a batch kept only by failed turns once its messages are more than a day old', async () => {
+    const adapter = await database();
+    const old = {
+      ...delta,
+      payload: {
+        refs: delta.payload.refs.map((ref) => ({
+          ...ref,
+          sourceAt: new Date(Date.now() - DAY - 60_000).toISOString(),
+        })),
+      },
+    };
+    for (let attempt = 1; attempt <= RECORD_ORDER_MAX_ATTEMPTS; attempt += 1) {
+      store(adapter, recordOrderPayload(old, attempt), 'acked');
+      turn(adapter, `record:${delta.stimulusId}:${attempt}`, 'failed');
+    }
+    const { port, events, timers } = orders(adapter);
+    port.recover();
+    expect(events).toEqual([
+      expect.objectContaining({
+        type: 'lost',
+        reason: expect.stringContaining('more than a day ago'),
+      }),
+    ]);
+    expect(timers).toEqual([]);
   });
 
   it('retries a batch whose order was parked uncertain, though the row stays claimed', async () => {
