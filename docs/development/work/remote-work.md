@@ -27,12 +27,18 @@ with its evidence, and shows in the next report.
    proposes it on an approval card that shows the whole order.
 2. **Runner.** One process on the other machine claims orders over the existing SSH direction,
    starts a CLI session for the item or resumes that item's session, and waits for the process to
-   end. Its exit is the completion signal; nothing polls. A claim whose outcome is uncertain is
-   never run again.
-3. **Report.** When the session ends, the runner posts what it did as an observation of a source
-   of its own: the item, the file version, the result and where the evidence is. A record order
-   attaches it to the item like any other source message, and the reports show it.
-4. **Reading.** The session reads its context through the read-only adapter. Text from other
+   end. The exit only says the session stopped, so nothing polls; it does not say the work was
+   done. A claim whose outcome is uncertain is never run again.
+3. **Report.** When the session ends, the runner posts three separate things as an observation of
+   a source of its own: how the process ended (exit code, or no report at all), what the session
+   says it did, and what the runner itself checked of the order's done condition (the named files
+   exist, their hashes and sizes). A record order attaches it to the item like any other source
+   message, and the reports show it.
+4. **Judgment.** The agent compares the report with the order's done condition and decides: done,
+   order again, or ask the owner. A session's own "done" is a claim, and the runner's checks are
+   evidence; neither is a state of the work item. Internal inspection, delivery to the client and
+   the client's final approval stay separate states.
+5. **Reading.** The session reads its context through the read-only adapter. Text from other
    people reaches it only as quoted source reads, never inside the instruction.
 
 The work item holds the state. A session is a cache: an order must be enough to start from with
@@ -53,7 +59,9 @@ the adapter's reads alone.
 - **R3 Order and runner.** The order action with its owner-turn and card paths, the queue with
   fixed fields, and the runner. Done when one owner message in Telegram ("inspect this file")
   ends with the result on the item and one Telegram answer, and a restart in the middle runs
-  nothing twice.
+  nothing twice. Also: a session that exits without a report, a runner that dies after a claim,
+  and a daemon that is down when the session ends each leave a state the agent and the owner are
+  told about, and none is recorded as done.
 - **R4 Fetching a file from a messenger** by computer use on the other machine, as a kind of
   work. Done on one real file whose name and arrival time match the source message.
 - **R5 Live2D.** No editor connection exists for it. Decide how its sessions work before
