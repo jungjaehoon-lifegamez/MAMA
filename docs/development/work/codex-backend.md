@@ -18,19 +18,53 @@ the owner's work stopping.
   session than the one before, 2 leaned on the earlier exchange and both were continued
   correctly; none was misread.
 
-## The live run
+## What the records already say about the thread
 
-No code changes. The daemon runs on Codex with a new thread, and the same measures are read as
-for Claude.
+From 2,740 source-delta turns on Codex (2026-11-17 to 12-11); such a turn is one call, so its
+input is the thread's size at that moment.
 
-1. Keep the 12-10 thread record aside so the run starts a new thread, not that one.
-2. With no turn running: back up the config, set the backend and model, load the config on a
-   copy first, restart, read the boot log.
-3. Read after the first turn, then at each full report: the login's limit, input tokens of
-   single-call turns (the thread's size), failures, and the outcomes below.
+- Size: median 252,000 tokens, a tenth of the turns under 115,000 and a tenth over 400,000.
+- A new thread starts at 30,000–47,000 (2026-12-10 18:35, its first turns).
+- Codex's own compaction leaves about 100,000 (median of 84 drops) and lets the thread reach
+  about 600,000 before the next one, a median of 51 turns and 1.8 hours later.
+- From a drop, a turn reads 100,000 again after a median of 7 turns, 150,000 after 18 and
+  200,000 after 28.
 
-Stop and return to Claude when any of these holds: a limit error; the limit passes 60% of the
-week; a single call reads more than 300,000 tokens; two turns in a row fail.
+So a new thread is cheaper than a compacted one, and it needs no compaction call, the call the
+usage limit refused on 12-11.
+
+## Design
+
+### A. A cap on the thread
+
+A Codex thread ends, and the next turn opens a new one with `[session_start]`, when either holds:
+
+- the session was idle for the session pool's timeout (30 minutes, as Claude's process is);
+- the last call of the previous turn read more than the cap.
+
+| Cap | New thread about every | Typical size | Against today's 252,000 |
+| --- | --- | --- | --- |
+| 100,000 | 7 turns | 70,000 | about a quarter |
+| 150,000 | 18 turns | 95,000 | about two fifths |
+| 200,000 | 28 turns | 120,000 | about half |
+
+Proposed: 150,000, a config key with that default. Claude's sessions, cut by idleness alone,
+carried the owner's follow-ups in the 15 cases read; 18 turns between cuts is longer than those
+sessions often lived. The cut happens between turns, never inside one.
+
+### B. A refused turn is not an uncertain one
+
+- A provider's refusal (usage limit, sign-in) is stored as not attempted, so the input stays
+  ready and a record order does not count it (#599 does that part for record orders).
+- After a refusal the host opens no turn until the limit's reported reset or a probe answers.
+- The owner is told once when deliveries pause and once when they resume, and earlier when the
+  reported limit passes a set share. Both backends.
+
+## Check
+
+After A and B are built: the daemon runs on Codex. Done when a weekday's median source-delta turn
+reads under 100,000 tokens, the reports and record orders come out as they did on Claude
+(table below), and a refused turn made on purpose pauses deliveries and sends one notice.
 
 | Compared | Claude, 12-14 to 12-20 | Read on Codex |
 | --- | --- | --- |
@@ -39,17 +73,3 @@ week; a single call reads more than 300,000 tokens; two turns in a row fail.
 | Full report | 20 s; board pipeline equals the ledger | the same check at 08:00, 13:00 and 18:00 |
 | Owner message | 31 s; reads the sheet under the owner's rule | the same question asked again, its evidence and facts |
 | After 30 idle minutes | new session, `[session_start]` | the thread goes on; what it costs |
-
-The run gives the thread's growth from empty: how many turns until 100,000 and 200,000 tokens.
-That number sets the cap below.
-
-## After the run
-
-- **A. A cap on the thread.** A new thread after 30 idle minutes, as Claude has, or when a call
-  read more than a set size, whichever comes first. The new thread starts with `[session_start]`.
-- **B. A refused turn is not an uncertain one.** A provider's refusal (usage limit, sign-in) is
-  stored as not attempted; deliveries pause until the limit's reset or a probe answers; the owner
-  is told once when they pause and once when they resume, and earlier when the limit is nearly
-  used. This applies to both backends.
-
-Each is designed after the run, from its numbers, and approved before it is built.
