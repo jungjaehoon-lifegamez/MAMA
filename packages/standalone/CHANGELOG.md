@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Host commands still work for a Telegram bot that reports no username (#598).
 - better-sqlite3 is pinned at 12.8.0, as in mama-core (#598).
 
+### Added
+
+- When the backend login reaches its usage limit or is signed out, MAMA pauses instead of
+  failing every message: inputs wait unspent, and the owner is told once when delivery pauses
+  and once when it resumes. On 2026-12-11 a usage limit failed 282 turns in a row and nobody was
+  told. The owner is also told when a reported limit window passes 80%. Codex refusals are
+  recognised; Claude's are not yet.
+
 ### Changed
 
 - On Codex, the common session starts a new thread after 30 idle minutes, as on Claude, and when

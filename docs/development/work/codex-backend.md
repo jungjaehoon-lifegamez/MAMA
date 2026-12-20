@@ -42,11 +42,11 @@ A Codex thread ends, and the next turn opens a new one with `[session_start]`, w
 - the session was idle for the session pool's timeout (30 minutes, as Claude's process is);
 - the last call of the previous turn read more than the cap.
 
-| Cap | New thread about every | Typical size | Against today's 252,000 |
-| --- | --- | --- | --- |
-| 100,000 | 7 turns | 70,000 | about a quarter |
-| 150,000 | 18 turns | 95,000 | about two fifths |
-| 200,000 | 28 turns | 120,000 | about half |
+| Cap     | New thread about every | Typical size | Against today's 252,000 |
+| ------- | ---------------------- | ------------ | ----------------------- |
+| 100,000 | 7 turns                | 70,000       | about a quarter         |
+| 150,000 | 18 turns               | 95,000       | about two fifths        |
+| 200,000 | 28 turns               | 120,000      | about half              |
 
 Proposed: 150,000, a config key with that default. Claude's sessions, cut by idleness alone,
 carried the owner's follow-ups in the 15 cases read; 18 turns between cuts is longer than those
@@ -60,16 +60,26 @@ sessions often lived. The cut happens between turns, never inside one.
 - The owner is told once when deliveries pause and once when they resume, and earlier when the
   reported limit passes a set share. Both backends.
 
+## Built (branch `improve/codex-backend`)
+
+- A: `threadInputTokenCap` and `threadIdleMs` in the Codex driver; `agent.codex_thread_token_cap`
+  (default 150,000) and the session pool's 30 minutes in standalone.
+- B: `NativeTurnRefusedError` from the Codex driver when `codexErrorInfo` is a usage, spend or
+  rate limit or `unauthorized` and nothing ran (the 12-11 rollout recorded all 282 refusals as
+  `usage_limit_exceeded`); the runtime's pause and probe; owner notices on pause, resume and at
+  80% of a limit window. Claude's driver does not raise the refusal yet: no refused Claude turn
+  has been recorded to classify from, so a Claude refusal still parks the input uncertain.
+
 ## Check
 
 After A and B are built: the daemon runs on Codex. Done when a weekday's median source-delta turn
 reads under 100,000 tokens, the reports and record orders come out as they did on Claude
 (table below), and a refused turn made on purpose pauses deliveries and sends one notice.
 
-| Compared | Claude, 12-14 to 12-20 | Read on Codex |
-| --- | --- | --- |
-| Source delta | 2.9 s, about 60,000 tokens | time, tokens, `[notify]` or `[ack]` on the same kind of message |
-| Record order | recorded on the first attempt | first-attempt share, the item revised |
-| Full report | 20 s; board pipeline equals the ledger | the same check at 08:00, 13:00 and 18:00 |
-| Owner message | 31 s; reads the sheet under the owner's rule | the same question asked again, its evidence and facts |
-| After 30 idle minutes | new session, `[session_start]` | the thread goes on; what it costs |
+| Compared              | Claude, 12-14 to 12-20                       | Read on Codex                                                   |
+| --------------------- | -------------------------------------------- | --------------------------------------------------------------- |
+| Source delta          | 2.9 s, about 60,000 tokens                   | time, tokens, `[notify]` or `[ack]` on the same kind of message |
+| Record order          | recorded on the first attempt                | first-attempt share, the item revised                           |
+| Full report           | 20 s; board pipeline equals the ledger       | the same check at 08:00, 13:00 and 18:00                        |
+| Owner message         | 31 s; reads the sheet under the owner's rule | the same question asked again, its evidence and facts           |
+| After 30 idle minutes | new session, `[session_start]`               | the thread goes on; what it costs                               |

@@ -9,7 +9,10 @@ import { createDispatcher } from '../../src/api/dispatch.js';
 import { beginModelRun, listModelRunNativeInputs } from '../../src/runtime/model-run-store.js';
 import { Mailbox } from '../../src/runtime/mailbox.js';
 import { NativeInputJournal } from '../../src/runtime/native-input-journal.js';
-import { NativeSteeringTargetUnavailableError } from '../../src/runtime/drivers/types.js';
+import {
+  NativeSteeringTargetUnavailableError,
+  NativeTurnRefusedError,
+} from '../../src/runtime/drivers/types.js';
 import {
   startRuntime,
   type StimulusDelivery,
@@ -892,6 +895,86 @@ describe('v7 R2: native acceptance is durable and separate from adapter completi
       await stopping;
     }
     expect(h.read()?.nativeDelivery?.state).toBe('settled');
+  });
+
+  it('returns a refused turn unspent, pauses native delivery and resumes after the reset', async () => {
+    let calls = 0;
+    const resetsAt = Date.now() + 60_000;
+    const refused: string[] = [];
+    let cleared = 0;
+    const native: NativeSessionHandle = {
+      stop: async () => {},
+      runTurn: async (_content, request) => {
+        calls++;
+        const inputId = request!.nativeInputId!;
+        request!.streamCallbacks!.onInputDispatch!({
+          backend: 'codex',
+          sessionId: 'thread',
+          inputId,
+        });
+        request!.streamCallbacks!.onAccepted!({
+          backend: 'codex',
+          sessionId: 'thread',
+          turnId: `turn-${calls}`,
+        });
+        if (calls === 1) {
+          // As native-prompt wraps it: the refusal is the cause of the thrown error.
+          throw Object.assign(new Error('CLI error: usage limit'), {
+            cause: new NativeTurnRefusedError('usage limit', 'usage_limit', resetsAt),
+          });
+        }
+        return {
+          response: 'native answer',
+          turns: 1,
+          history: [],
+          totalUsage: { input_tokens: 1, output_tokens: 1 },
+          stopReason: 'end_turn',
+          modelRunId: null,
+          modelRunProvenance: 'backend_no_run',
+        };
+      },
+    };
+    const onUncertain = vi.fn();
+    const h = await boot(
+      {
+        deliver: async (_row, context) => {
+          await h.runtime.runNative(context.nativeInputId, [{ type: 'text', text: 'request' }]);
+        },
+        onUncertain,
+        onRefused: (_row, refusal) => {
+          refused.push(refusal.reason);
+        },
+        onRefusalCleared: () => {
+          cleared++;
+        },
+      },
+      undefined,
+      native
+    );
+    h.accept();
+    await h.runtime.drainOnce();
+    expect(calls).toBe(1);
+    expect(refused).toEqual(['usage_limit']);
+    expect(onUncertain).not.toHaveBeenCalled();
+    const after = h.read();
+    expect(after?.status).toBe('pending');
+    expect(after?.attempts).toBe(0);
+    expect(after?.nativeDelivery ?? null).toBeNull();
+    // Paused: nothing is claimed before the reset.
+    await h.runtime.drainOnce();
+    expect(calls).toBe(1);
+    expect(h.runtime.refusal()).toMatchObject({ reason: 'usage_limit', until: resetsAt });
+    // The reset passes; the same input runs once and the pause ends.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(resetsAt + 1);
+    try {
+      await h.runtime.drainOnce();
+    } finally {
+      now.mockRestore();
+    }
+    expect(calls).toBe(2);
+    expect(h.read()?.status).toBe('acked');
+    expect(cleared).toBe(1);
+    expect(h.runtime.refusal()).toBeNull();
   });
 
   it('executes only a currently claimed input through the runtime-owned native session', async () => {

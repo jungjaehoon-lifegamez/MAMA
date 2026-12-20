@@ -95,7 +95,11 @@ export function createSerialTurnChain() {
 
 export function createPrincipalSessions(
   ownerPrincipalId: string,
-  unserved: Pick<StimulusDelivery, 'onUncertain' | 'onDead'> = {},
+  // Login-wide hooks (a refusal pauses every principal) and reports for unserved principals.
+  unserved: Pick<
+    StimulusDelivery,
+    'onUncertain' | 'onDead' | 'onRefused' | 'onRefusalCleared'
+  > = {},
   canRun: (principalId: string) => boolean = () => true
 ) {
   const entries = new Map<string, SessionEntry>();
@@ -226,6 +230,8 @@ export function createPrincipalSessions(
       (entries.get(row.principalId)?.delivery ?? unserved).onUncertain?.(row, reason),
     onDead: (row, reason) =>
       (entries.get(row.principalId)?.delivery ?? unserved).onDead?.(row, reason),
+    onRefused: (row, refusal) => unserved.onRefused?.(row, refusal),
+    onRefusalCleared: (refusal) => unserved.onRefusalCleared?.(refusal),
   };
   return {
     native,

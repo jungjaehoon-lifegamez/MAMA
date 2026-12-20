@@ -67,6 +67,37 @@ export class NativeInputUncertainError extends Error {
   }
 }
 
+export type NativeTurnRefusal = 'usage_limit' | 'sign_in';
+
+/**
+ * The provider refused the turn (a usage limit, a missing or expired sign-in) before anything in
+ * it ran: no tool, no native item. Unlike a failure after dispatch, the input is safe to deliver
+ * again, so the runtime returns it without spending an attempt and pauses native delivery.
+ * On 2026-12-11 a usage limit failed 282 turns in a row as uncertain deliveries.
+ */
+export class NativeTurnRefusedError extends Error {
+  readonly retryable = false;
+  readonly code = 'NATIVE_TURN_REFUSED';
+  constructor(
+    message: string,
+    readonly reason: NativeTurnRefusal,
+    /** Epoch ms when the provider said the limit resets, when it said. */
+    readonly resetsAt?: number
+  ) {
+    super(message);
+    this.name = 'NativeTurnRefusedError';
+  }
+}
+
+/** The refusal behind an error, following `cause` through the layers that wrap it. */
+export function turnRefusal(error: unknown): NativeTurnRefusedError | undefined {
+  for (let current = error, depth = 0; current && depth < 8; depth++) {
+    if (current instanceof NativeTurnRefusedError) return current;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
 /**
  * The turn was stopped on request (`IModelRunner.interrupt`) before it finished. Like any failure
  * after dispatch it leaves the input uncertain: it is not run again.

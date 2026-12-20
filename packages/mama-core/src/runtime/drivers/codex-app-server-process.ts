@@ -18,6 +18,8 @@ import { createInterface, type Interface as ReadlineInterface } from 'node:readl
 import {
   HostToolTerminalError,
   NativeInputUncertainError,
+  NativeTurnRefusedError,
+  type NativeTurnRefusal,
   NativeTurnStoppedError,
   NativeSteeringTargetUnavailableError,
   isHostToolTerminalCode,
@@ -126,7 +128,11 @@ export interface CodexAppServerProcessOptions {
 }
 
 import type { SubagentBridge, SubagentBridgeRequest } from '../subagent-bridge.js';
-import { codexBackendLimits, type BackendLimitsListener } from '../backend-limits.js';
+import {
+  codexBackendLimits,
+  type BackendLimits,
+  type BackendLimitsListener,
+} from '../backend-limits.js';
 import { CODEX_APP_PREFIX } from '../native-effect-observer.js';
 export type { SubagentBridge, SubagentBridgeRequest } from '../subagent-bridge.js';
 
@@ -478,6 +484,16 @@ function nullableNumberField(record: JsonObject, name: string, context: string):
   }
 }
 
+/** Codex's `codexErrorInfo` values that mean the provider refused the account's turn. */
+const CODEX_REFUSALS: Readonly<Record<string, NativeTurnRefusal>> = {
+  usageLimitExceeded: 'usage_limit',
+  rateLimitExceeded: 'usage_limit',
+  apiKeySpendLimitExceeded: 'usage_limit',
+  projectSpendLimitExceeded: 'usage_limit',
+  organizationSpendLimitExceeded: 'usage_limit',
+  unauthorized: 'sign_in',
+};
+
 function validateTurn(value: unknown, context: string): JsonObject {
   const turn = object(value);
   if (!turn) {
@@ -677,6 +693,8 @@ export class CodexAppServerProcess {
   private readonly threadContexts = new Map<string, ThreadContext>();
   /** Input tokens of each thread's latest model call, by thread id. */
   private readonly lastCallInputTokens = new Map<string, number>();
+  /** The login's limit as last reported, for a refusal's reset time. */
+  private latestLimits: BackendLimits | undefined;
   private sessions = new Map<string, SessionState>();
   private sessionQueues = new Map<string, Promise<void>>();
   private connectionQueue: Promise<void> = Promise.resolve();
@@ -973,6 +991,14 @@ export class CodexAppServerProcess {
       this.options.processEnv ?? process.env
     );
     return this.registryPolicyMatches(record, session, launch) ? 'compatible' : 'mismatch';
+  }
+
+  /** When the login's exhausted window resets, as last reported, or undefined. */
+  private limitResetAt(): number | undefined {
+    const resets = (this.latestLimits?.windows ?? [])
+      .filter((window) => window.usedPercent >= 100 && window.resetsAt !== null)
+      .map((window) => window.resetsAt as number);
+    return resets.length > 0 ? Math.max(...resets) : undefined;
   }
 
   /** Why a stored thread should not be resumed, or null when it may be. */
@@ -1812,7 +1838,10 @@ export class CodexAppServerProcess {
     if (method === 'account/rateLimits/updated') {
       // The login's limit, not a thread's: it carries no threadId.
       const limits = codexBackendLimits(params, Date.now());
-      if (limits) this.options.onBackendLimits?.(limits);
+      if (limits) {
+        this.latestLimits = limits;
+        this.options.onBackendLimits?.(limits);
+      }
       return;
     }
     const data = object(params);
@@ -1991,10 +2020,18 @@ export class CodexAppServerProcess {
       return;
     }
     if (status === 'failed') {
-      this.failTurn(
-        turn.threadId,
-        new Error(this.redact(errorMessage(completed.error, 'Codex app-server turn failed')))
-      );
+      const message = this.redact(errorMessage(completed.error, 'Codex app-server turn failed'));
+      const info = object(completed.error)?.codexErrorInfo;
+      const refusal = typeof info === 'string' ? CODEX_REFUSALS[info] : undefined;
+      // A refusal counts only when nothing in the turn ran; otherwise its effects are unknown.
+      if (refusal && turn.nativeItems.size === 0 && turn.toolCallResults.size === 0) {
+        this.failTurn(
+          turn.threadId,
+          new NativeTurnRefusedError(message, refusal, this.limitResetAt())
+        );
+        return;
+      }
+      this.failTurn(turn.threadId, new Error(message));
       return;
     }
     if (status === 'interrupted') {
@@ -2961,6 +2998,9 @@ export class CodexAppServerProcess {
     }
     if (error instanceof NativeTurnStoppedError) {
       return new NativeTurnStoppedError(this.redact(error.message));
+    }
+    if (error instanceof NativeTurnRefusedError) {
+      return new NativeTurnRefusedError(this.redact(error.message), error.reason, error.resetsAt);
     }
     return error instanceof Error
       ? new Error(this.redact(error.message))

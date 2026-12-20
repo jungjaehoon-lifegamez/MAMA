@@ -1,3 +1,4 @@
+import type { StimulusDelivery as PrincipalStimulusDelivery } from '@jungjaehoon/mama-core/runtime/runtime';
 import { createPersonalJobScheduler } from './personal-jobs.js';
 import { createSkillTurnContext } from './skills.js';
 import { homedir } from 'node:os';
@@ -198,6 +199,10 @@ export interface OwnerRuntimeOptions {
   onStimulusFailed?: StimulusDeliveryOptions['onFailed'];
   onStimulusUncertain?: StimulusDeliveryOptions['onUncertain'];
   onStimulusDead?: StimulusDeliveryOptions['onDead'];
+  /** The provider refused a turn and native delivery paused; once per pause. */
+  onStimulusRefused?: PrincipalStimulusDelivery['onRefused'];
+  /** The first turn after a pause settled. */
+  onStimulusRefusalCleared?: PrincipalStimulusDelivery['onRefusalCleared'];
   /** Live only: closes rows parked uncertain once their remaining duty has a place. */
   closeUncertain?: StimulusDeliveryOptions['closeUncertain'];
   /** Record-order outcomes (recorded, retry, lost); the daemon logs them. */
@@ -430,6 +435,8 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
     options.ownerPrincipalId,
     {
       onUncertain: options.onStimulusUncertain,
+      onRefused: options.onStimulusRefused,
+      onRefusalCleared: options.onStimulusRefusalCleared,
       onDead: async (row, reason) => {
         if (personalNoticePayload(row)) {
           await actionSurface?.personalNotices.close(row);

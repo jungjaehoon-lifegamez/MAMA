@@ -7,8 +7,23 @@ import type { BackendLimits } from '@jungjaehoon/mama-core/runtime/backend-limit
  */
 const latest = new Map<string, BackendLimits>();
 
+const listeners = new Set<(limits: BackendLimits) => void>();
+
 export function recordBackendLimits(limits: BackendLimits): void {
   latest.set(`${limits.backend}:${limits.bucket ?? ''}`, limits);
+  for (const listener of listeners) {
+    try {
+      listener(limits);
+    } catch (error) {
+      console.error('[backend-limits] listener failed', error);
+    }
+  }
+}
+
+/** Hear each limit as it is reported; returns the function that stops listening. */
+export function watchBackendLimits(listener: (limits: BackendLimits) => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
 }
 
 export function backendLimits(): BackendLimits[] {

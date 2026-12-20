@@ -5,7 +5,14 @@ import {
   type NativeModelRunPort,
 } from '../../src/runtime/native-turn.js';
 import { SessionPool } from '../../src/runtime/session-pool.js';
-import type { HostToolCall, IModelRunner, PromptResult } from '../../src/runtime/drivers/types.js';
+import {
+  NativeInputUncertainError,
+  NativeTurnRefusedError,
+  turnRefusal,
+  type HostToolCall,
+  type IModelRunner,
+  type PromptResult,
+} from '../../src/runtime/drivers/types.js';
 
 const pools: SessionPool[] = [];
 
@@ -218,5 +225,22 @@ describe('native host-tool loop signatures', () => {
       cache_creation_input_tokens: null,
       compaction_count: null,
     });
+  });
+
+  it('passes a refused turn up as a refusal, not as an uncertain dispatch', async () => {
+    const runner = runnerWithPrompt(async (_text, callbacks) => {
+      callbacks?.onInputDispatch?.({ backend: 'codex', sessionId: 'thread', inputId: 'input-1' });
+      throw new NativeTurnRefusedError('usage limit', 'usage_limit', 1_000);
+    });
+    const failure = await runner
+      .runTurn([{ type: 'text', text: 'record the result' }], {
+        sessionKey: 'test-lane',
+        nativeInputId: 'input-1',
+      })
+      .catch((error: unknown) => error);
+    expect(turnRefusal(failure)).toMatchObject({ reason: 'usage_limit', resetsAt: 1_000 });
+    for (let layer: unknown = failure; layer; layer = (layer as { cause?: unknown }).cause) {
+      expect(layer).not.toBeInstanceOf(NativeInputUncertainError);
+    }
   });
 });

@@ -96,7 +96,7 @@ import {
 } from '../runtime/daemon-control.js';
 import { readUpdateJournal, updatePaths } from '../runtime/update-journal.js';
 import { limitLines, readUsage, usageLines, type UsageReport } from '../../runtime/usage-report.js';
-import { backendLimits } from '../../runtime/backend-limits.js';
+import { backendLimits, watchBackendLimits } from '../../runtime/backend-limits.js';
 import { createAccountConnect, type AccountConnect } from '../../runtime/account-connect.js';
 import { holdsOwnerRole } from '../../runtime/owner-authority.js';
 import { createAccountStore, personalAccountsDir } from '../../runtime/account-store.js';
@@ -516,6 +516,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
   let approvalGateway: DaemonGateway | null = null;
   let accountConnect: AccountConnect | null = null;
   let approvalSweeps: ReturnType<typeof scheduleApprovalSweeps> | undefined;
+  let stopLimitWatch: (() => void) | undefined;
   let approvalsRunning = 0;
   const gateways = new Map<MessengerName, DaemonGateway>();
   let reportScheduler: ReportScheduler | undefined;
@@ -627,6 +628,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
   const stopOwned = async (): Promise<void> => {
     const errors: unknown[] = [];
     approvalSweeps?.cancel();
+    stopLimitWatch?.();
     owner?.beginStop?.();
     // Quiesce every producer before awaiting any one of them. Transports and the database
     // remain available to completions that already own work.
@@ -822,6 +824,35 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
     };
     // Viewer and agent security alerts take the security route, resolved when an alert is sent
     // because the messengers start after the owner runtime.
+    // A host notice on the notifications route; the key makes a repeat a no-op.
+    const sendOwnerNotice = async (text: string, key: string): Promise<void> => {
+      const selected = gateways.get(config.delivery?.notifications ?? 'telegram');
+      if (!selected) throw new Error('Notification delivery messenger is not available');
+      await selected.sendToOwner(text, key);
+    };
+    const refusalText = (reason: 'usage_limit' | 'sign_in'): string =>
+      reason === 'usage_limit'
+        ? `the ${config.agent.backend} login reached its usage limit`
+        : `the ${config.agent.backend} login is not signed in`;
+    // Warn once per limit window when it passes this share, before a refusal pauses delivery.
+    const LIMIT_WARNING_PERCENT = 80;
+    stopLimitWatch = watchBackendLimits((limits) => {
+      for (const window of limits.windows) {
+        if (window.usedPercent < LIMIT_WARNING_PERCENT) continue;
+        const resets =
+          window.resetsAt === null
+            ? 'at an unreported time'
+            : localNow(window.resetsAt, timeZone.get());
+        void sendOwnerNotice(
+          `MAMA: the ${limits.backend} login has used ${Math.round(window.usedPercent)}% of its ${window.window} limit; it resets ${resets}. Delivery pauses if the limit is reached.`,
+          `limit-warning:${limits.backend}:${limits.bucket ?? ''}:${window.window}:${window.resetsAt ?? 'unknown'}`
+        ).catch((error: unknown) =>
+          logger.error(
+            `limit warning not sent: ${error instanceof Error ? error.message : String(error)}`
+          )
+        );
+      }
+    });
     const sendSecurityAlert = async (text: string, key: string): Promise<void> => {
       const selected = gateways.get(config.delivery?.security_alerts ?? 'telegram');
       if (!selected) throw new Error('Security alert delivery messenger is not available');
@@ -1111,6 +1142,22 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
         logger.error(
           `stimulus parked dead kind=${row.kind ?? 'unknown'} mailbox_id=${row.id} reason=${stimulusFailureReason(reason)}`
         ),
+      onStimulusRefused: async (_row, refusal) => {
+        logger.error(
+          `native delivery paused reason=${refusal.reason} until=${new Date(refusal.until).toISOString()}`
+        );
+        await sendOwnerNotice(
+          `MAMA paused: ${refusalText(refusal.reason)}. Messages and source changes are kept and delivered from ${localNow(refusal.until, timeZone.get())}.`,
+          `refusal:${refusal.since}`
+        );
+      },
+      onStimulusRefusalCleared: async (refusal) => {
+        logger.info(`native delivery resumed after reason=${refusal.reason}`);
+        await sendOwnerNotice(
+          `MAMA resumed after the pause that began ${localNow(refusal.since, timeZone.get())} (${refusalText(refusal.reason)}).`,
+          `refusal-cleared:${refusal.since}`
+        );
+      },
       onLessonSearchFailed: (reason) => logger.error(`lesson recall failed reason=${reason}`),
       onStimulusSkipped: async (row, reason) => {
         logger.info(

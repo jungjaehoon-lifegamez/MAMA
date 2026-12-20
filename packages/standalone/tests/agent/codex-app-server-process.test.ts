@@ -22,6 +22,7 @@ import { CodexAppServerProcess } from '@jungjaehoon/mama-core/runtime/drivers/co
 import {
   HostToolTerminalError,
   NativeSteeringTargetUnavailableError,
+  NativeTurnRefusedError,
   NativeTurnStoppedError,
 } from '@jungjaehoon/mama-core/runtime/drivers/types';
 import type {
@@ -344,8 +345,10 @@ rl.on('line', line => {
     send({jsonrpc:'2.0',method:'thread/tokenUsage/updated',params:{threadId:message.params.threadId,turnId:id,tokenUsage:{last:{inputTokens:3,outputTokens:2,cachedInputTokens:1},total:{inputTokens:3+8*useq,outputTokens:2+6*useq,cachedInputTokens:1+3*useq}}}});
     send({jsonrpc:'2.0',method:'thread/tokenUsage/updated',params:{threadId:message.params.threadId,turnId:id,tokenUsage:{last:{inputTokens:5,outputTokens:4,cachedInputTokens:2},total:{inputTokens:8+8*useq,outputTokens:6+6*useq,cachedInputTokens:3+3*useq}}}});
     }
-    const status=['failed','native-effects-failed','native-effects-pending'].includes(mode) ? 'failed' : mode === 'interrupted' ? 'interrupted' : 'completed';
-    const error=status==='failed'?{message:'turn boom',codexErrorInfo:null,additionalDetails:null}:null;
+    if (mode === 'usage-limit' || mode === 'native-effects-usage-limit') send({jsonrpc:'2.0',method:'account/rateLimits/updated',params:{rateLimits:{limitId:null,primary:{usedPercent:100,windowDurationMins:10080,resetsAt:4102444800},secondary:{usedPercent:40,windowDurationMins:300,resetsAt:4102400000}}}});
+    const refusal=mode==='usage-limit'||mode==='native-effects-usage-limit'?'usageLimitExceeded':mode==='signed-out'?'unauthorized':null;
+    const status=['failed','native-effects-failed','native-effects-pending'].includes(mode)||refusal ? 'failed' : mode === 'interrupted' ? 'interrupted' : 'completed';
+    const error=status==='failed'?{message:refusal?'You have hit your usage limit.':'turn boom',codexErrorInfo:refusal,additionalDetails:null}:null;
     send({jsonrpc:'2.0',method:'turn/completed',params:{threadId:message.params.threadId,turn:fullTurn(id,status,error)}});
     send({jsonrpc:'2.0',method:'turn/completed',params:{threadId:message.params.threadId,turn:fullTurn(id,'completed')}});
     if (mode === 'exit-after-turn') setTimeout(() => process.exit(23), 5);
@@ -3453,6 +3456,35 @@ it.each(['native-effects-failed', 'native-effects-pending'])(
     }
   }
 );
+
+describe('a turn the provider refused', () => {
+  it.each([
+    ['usage-limit', 'usage_limit', 4102444800_000],
+    ['signed-out', 'sign_in', undefined],
+  ] as const)('rejects %s with nothing run as a refusal', async (mode, reason, resetsAt) => {
+    const item = fixture(mode);
+    const proc = new CodexAppServerProcess(item.options);
+    try {
+      const failure = await proc.prompt('hi').catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(NativeTurnRefusedError);
+      expect(failure).toMatchObject({ reason, resetsAt });
+    } finally {
+      await proc.stop();
+    }
+  });
+
+  it('keeps a refusal after a native item ran as an ordinary failure', async () => {
+    const item = fixture('native-effects-usage-limit');
+    const proc = new CodexAppServerProcess(item.options);
+    try {
+      const failure = await proc.prompt('hi').catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).not.toBeInstanceOf(NativeTurnRefusedError);
+    } finally {
+      await proc.stop();
+    }
+  });
+});
 
 describe('settled Codex startup context', () => {
   it('does not retain an empty thread when startup assembly fails before dispatch', async () => {
