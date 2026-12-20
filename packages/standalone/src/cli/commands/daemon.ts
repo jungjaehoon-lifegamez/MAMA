@@ -832,11 +832,12 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
     };
     const refusalText = (reason: 'usage_limit' | 'sign_in'): string =>
       reason === 'usage_limit'
-        ? `the ${config.agent.backend} login reached its usage limit`
-        : `the ${config.agent.backend} login is not signed in`;
+        ? 'the model login reached its usage limit'
+        : 'the model login is not signed in';
     // Warn once per limit window when it passes this share, before a refusal pauses delivery.
     const LIMIT_WARNING_PERCENT = 80;
-    const warnedWindows = new Set<string>();
+    // Window -> the delivery key of its warning; an unknown reset gets a key per warning.
+    const warnedWindows = new Map<string, string>();
     stopLimitWatch = watchBackendLimits((limits) => {
       for (const window of limits.windows) {
         // One warning per window: its reset time names it, and the next window warns again.
@@ -846,14 +847,15 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
           continue;
         }
         if (warnedWindows.has(windowKey)) continue;
-        warnedWindows.add(windowKey);
+        const deliveryKey = window.resetsAt === null ? `${windowKey}:${Date.now()}` : windowKey;
+        warnedWindows.set(windowKey, deliveryKey);
         const resets =
           window.resetsAt === null
             ? 'at an unreported time'
             : localNow(window.resetsAt, timeZone.get());
         void sendOwnerNotice(
           `MAMA: the ${limits.backend} login has used ${Math.round(window.usedPercent)}% of its ${window.window} limit; it resets ${resets}. Delivery pauses if the limit is reached.`,
-          `limit-warning:${windowKey}`
+          `limit-warning:${deliveryKey}`
         ).catch((error: unknown) => {
           // Not sent: the next report over the share tries again.
           warnedWindows.delete(windowKey);
