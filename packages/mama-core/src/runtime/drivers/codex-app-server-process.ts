@@ -38,7 +38,11 @@ import {
   buildMAMACodexAppServerConfig,
   type CodexAppServerLaunchConfig,
 } from './codex-home.js';
-import { CodexThreadRegistry, fingerprintText } from './codex-thread-registry.js';
+import {
+  CodexThreadRegistry,
+  fingerprintText,
+  type CodexThreadRecord,
+} from './codex-thread-registry.js';
 
 export interface CodexAppServerProcessOptions {
   /**
@@ -95,6 +99,15 @@ export interface CodexAppServerProcessOptions {
   onSubagentEvent?: (event: SubagentEvent) => void;
   /** The login's usage limit, each time the app-server reports it (`account/rateLimits/updated`). */
   onBackendLimits?: BackendLimitsListener;
+  /**
+   * A thread whose last model call read more input tokens than this is reported `missing`, so
+   * the host opens a new one with its full policy. A resumed thread is re-read whole by every
+   * call: on 2026-12-11 one stayed near 250,000 tokens a call until the login's usage limit
+   * refused its compaction. Omitted or 0: no cap.
+   */
+  threadInputTokenCap?: number;
+  /** A thread not used for this long is reported `missing`. Omitted or 0: never by idleness. */
+  threadIdleMs?: number;
   /**
    * Host factory for a CHILD-SCOPED authority. A child outlives the parent turn, so it
    * must never inherit the parent's snapshot bridge (whose envelope expires with the
@@ -637,6 +650,8 @@ export class CodexAppServerProcess {
     allowLoginShell?: boolean;
     onSubagentEvent?: (event: SubagentEvent) => void;
     onBackendLimits?: BackendLimitsListener;
+    threadInputTokenCap?: number;
+    threadIdleMs?: number;
     createSubagentBridge?: (info: SubagentBridgeRequest) => Promise<SubagentBridge | null>;
     subagentGraceMs?: number;
     subagentTtlMs?: number;
@@ -660,6 +675,8 @@ export class CodexAppServerProcess {
    */
   private readonly finishedSubagents = new Set<string>();
   private readonly threadContexts = new Map<string, ThreadContext>();
+  /** Input tokens of each thread's latest model call, by thread id. */
+  private readonly lastCallInputTokens = new Map<string, number>();
   private sessions = new Map<string, SessionState>();
   private sessionQueues = new Map<string, Promise<void>>();
   private connectionQueue: Promise<void> = Promise.resolve();
@@ -808,6 +825,7 @@ export class CodexAppServerProcess {
         state.bootstrapPending = false;
         state.startupPending = false;
         state.unproven = false;
+        this.recordThreadUse(session.sessionKey, state.threadId);
         const maxMs = this.options.requestMaxMs ?? 0;
         const inTime = maxMs <= 0 || Date.now() - run.started < maxMs;
         const followUp =
@@ -826,7 +844,7 @@ export class CodexAppServerProcess {
         // Keep the original durable receipt and tool bridge. No second mailbox
         // input, new lane, recursive review, or replay of the original request.
         console.log('[prompt] internal completion review');
-        return await this.startTurn(
+        const reviewed = await this.startTurn(
           run,
           state.threadId,
           followUp,
@@ -842,6 +860,8 @@ export class CodexAppServerProcess {
           undefined,
           session.restrictedReadRoots
         );
+        this.recordThreadUse(session.sessionKey, state.threadId);
+        return reviewed;
       } catch (error: unknown) {
         const opened = this.sessions.get(session.sessionKey);
         if (opened?.unproven && error instanceof CodexTurnRejectedError) {
@@ -943,11 +963,46 @@ export class CodexAppServerProcess {
     if (!record) {
       return 'missing';
     }
+    const spent = this.threadSpent(record);
+    if (spent) {
+      console.log(`[CodexAppServer] thread ${record.threadId} ends: ${spent}`);
+      return 'missing';
+    }
     const launch = buildCodexAppServerLaunchConfig(
       this.options.mcpConfigPath,
       this.options.processEnv ?? process.env
     );
     return this.registryPolicyMatches(record, session, launch) ? 'compatible' : 'mismatch';
+  }
+
+  /** Why a stored thread should not be resumed, or null when it may be. */
+  private threadSpent(record: CodexThreadRecord): string | null {
+    const cap = this.options.threadInputTokenCap ?? 0;
+    if (cap > 0 && (record.lastCallInputTokens ?? 0) > cap) {
+      return `its last call read ${record.lastCallInputTokens} input tokens, over the cap of ${cap}`;
+    }
+    const idleMs = this.options.threadIdleMs ?? 0;
+    const idleFor = Date.now() - Date.parse(record.lastUsedAt);
+    if (idleMs > 0 && idleFor > idleMs) {
+      return `idle for ${Math.round(idleFor / 60_000)} min`;
+    }
+    return null;
+  }
+
+  /** Store when the thread was last used and how much its last call read. */
+  private recordThreadUse(sessionKey: string, threadId: string): void {
+    const record = this.registry.load(sessionKey);
+    if (!record || record.threadId !== threadId) return;
+    const lastCallInputTokens = this.lastCallInputTokens.get(threadId);
+    this.registry.save({
+      sessionKey: record.sessionKey,
+      threadId: record.threadId,
+      model: record.model,
+      cwd: record.cwd,
+      systemPromptFingerprint: record.systemPromptFingerprint,
+      mcpConfigFingerprint: record.mcpConfigFingerprint,
+      ...(lastCallInputTokens === undefined ? {} : { lastCallInputTokens }),
+    });
   }
 
   async stop(): Promise<void> {
@@ -1873,6 +1928,9 @@ export class CodexAppServerProcess {
       const tokenUsage = object(data.tokenUsage);
       const last = object(tokenUsage?.last);
       const total = object(tokenUsage?.total);
+      if (typeof last?.inputTokens === 'number') {
+        this.lastCallInputTokens.set(data.threadId, last.inputTokens);
+      }
       this.refreshTurnIdleTimeout(turn);
       const fields = [
         ['input_tokens', 'inputTokens'],
@@ -2153,6 +2211,7 @@ export class CodexAppServerProcess {
     for (const [threadId, context] of this.threadContexts) {
       if (context.sessionKey === sessionKey && threadId !== currentThreadId) {
         this.threadContexts.delete(threadId);
+        this.lastCallInputTokens.delete(threadId);
       }
     }
   }

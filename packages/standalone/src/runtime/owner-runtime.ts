@@ -172,6 +172,7 @@ export interface OwnerRuntimeOptions {
   timeout: number;
   maxTurnMs?: number;
   runTokenBudget?: number;
+  codexThreadTokenCap?: number;
   codexHome?: string;
   replayKeyFile?: string;
   /** The host's logging proxy for the Claude shell sandbox's network (W35.4). */
@@ -819,6 +820,9 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
         ...(options.maxTurnMs === undefined ? {} : { maxTurnMs: options.maxTurnMs }),
         maxTurns: options.maxTurns,
         ...(options.runTokenBudget === undefined ? {} : { runTokenBudget: options.runTokenBudget }),
+        ...(options.codexThreadTokenCap === undefined
+          ? {}
+          : { codexThreadTokenCap: options.codexThreadTokenCap }),
         ...(options.codexHome === undefined ? {} : { codexHome: options.codexHome }),
         ...(options.codexSandbox === undefined ? {} : { codexSandbox: options.codexSandbox }),
         ...(options.mcpConfigPath === undefined ? {} : { mcpConfigPath: options.mcpConfigPath }),

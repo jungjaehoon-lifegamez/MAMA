@@ -35,6 +35,7 @@ function config(root: string): W1Config {
       max_turns: 20,
       timeout: 1_000,
       run_token_budget: 100,
+      codex_thread_token_cap: 150_000,
     },
     database: { path: join(root, 'memory.db') },
     logging: { level: 'info', file: join(root, 'daemon.log') },

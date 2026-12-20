@@ -904,6 +904,70 @@ describe('Story: Codex app-server process', () => {
     await proc.stop();
   });
 
+  it('reports a thread whose last call read more than the cap as missing', async () => {
+    const item = fixture('usage-no-total');
+    const proc = new CodexAppServerProcess({ ...item.options, threadInputTokenCap: 4 });
+    try {
+      expect(proc.getSessionPolicyStatus()).toBe('missing');
+      await proc.prompt('first');
+      // The fake server's last call of the turn read 5 input tokens.
+      expect(proc.getSessionPolicyStatus()).toBe('missing');
+      await proc.prompt('second', undefined, { resumeSession: false });
+      const starts = messages(item.capture).filter((entry) => entry.method === 'thread/start');
+      expect(starts).toHaveLength(2);
+    } finally {
+      await proc.stop();
+    }
+  });
+
+  it('keeps a thread under the cap, and one with no cap set', async () => {
+    const item = fixture('usage-no-total');
+    const capped = new CodexAppServerProcess({ ...item.options, threadInputTokenCap: 5 });
+    try {
+      await capped.prompt('first');
+      expect(capped.getSessionPolicyStatus()).toBe('compatible');
+    } finally {
+      await capped.stop();
+    }
+    // The stored size outlives the process, and a driver without a cap ignores it.
+    const uncapped = new CodexAppServerProcess(item.options);
+    try {
+      expect(uncapped.getSessionPolicyStatus()).toBe('compatible');
+    } finally {
+      await uncapped.stop();
+    }
+    const lower = new CodexAppServerProcess({ ...item.options, threadInputTokenCap: 4 });
+    try {
+      expect(lower.getSessionPolicyStatus()).toBe('missing');
+    } finally {
+      await lower.stop();
+    }
+  });
+
+  it('passes the thread cap through CodexRuntimeProcess', async () => {
+    const item = fixture('usage-no-total');
+    const runtime = new CodexRuntimeProcess({ ...item.options, threadInputTokenCap: 4 });
+    try {
+      await runtime.prompt('first', undefined, { sessionKey: 'owner:runtime' });
+      expect(runtime.getSessionPolicyStatus({ sessionKey: 'owner:runtime' })).toBe('missing');
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  it('reports a thread idle past the limit as missing', async () => {
+    const item = fixture();
+    const proc = new CodexAppServerProcess({ ...item.options, threadIdleMs: 40 });
+    try {
+      await proc.prompt('first');
+      expect(proc.getSessionPolicyStatus()).toBe('compatible');
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(proc.getSessionPolicyStatus()).toBe('missing');
+    } finally {
+      await proc.stop();
+    }
+  });
+
   it('commits Codex cached input, cache writes and an explicit context compaction item', async () => {
     const item = fixture('usage-compaction');
     const driver = new CodexAppServerProcess(item.options);

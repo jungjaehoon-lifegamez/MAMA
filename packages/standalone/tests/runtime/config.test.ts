@@ -61,6 +61,7 @@ function validConfig(): W1Config {
       timeout: 30_000,
       max_turn_ms: 3_600_000,
       run_token_budget: 100,
+      codex_thread_token_cap: 150_000,
       codex_home: '/tmp/codex-home',
       codex_cwd: '/tmp/codex-workspace',
       codex_sandbox: 'workspace-write',
@@ -92,6 +93,19 @@ function validConfig(): W1Config {
 }
 
 describe('W1 runtime configuration', () => {
+  it('caps a Codex thread at 150,000 tokens unless the config says otherwise', () => {
+    const input = validConfig();
+    const { codex_thread_token_cap: _cap, ...agent } = input.agent;
+    expect(parseConfig({ ...input, agent }).agent.codex_thread_token_cap).toBe(150_000);
+    expect(
+      parseConfig({ ...input, agent: { ...agent, codex_thread_token_cap: 0 } }).agent
+        .codex_thread_token_cap
+    ).toBe(0);
+    expect(() =>
+      parseConfig({ ...input, agent: { ...agent, codex_thread_token_cap: -1 } })
+    ).toThrow(/codex_thread_token_cap/);
+  });
+
   it('loads an old live config without tools_root, and validates the shared toolkit boundary', () => {
     const path = join(testHome, 'fixture-config.yaml');
     writeFileSync(path, JSON.stringify(validConfig()));
@@ -482,6 +496,7 @@ describe('W1 runtime configuration', () => {
           effort: 'medium',
           max_turns: 20,
           run_token_budget: 0,
+          codex_thread_token_cap: 150_000,
         },
       });
 

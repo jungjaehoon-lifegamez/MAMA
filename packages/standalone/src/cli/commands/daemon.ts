@@ -1009,6 +1009,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
       timeout: config.agent.timeout,
       maxTurnMs: config.agent.max_turn_ms,
       runTokenBudget: config.agent.run_token_budget,
+      codexThreadTokenCap: config.agent.codex_thread_token_cap,
       ...(config.agent.codex_home === undefined ? {} : { codexHome: config.agent.codex_home }),
       codexSandbox: config.agent.codex_sandbox ?? 'workspace-write',
       ...(config.agent.backend === 'claude' ? { mcpConfigPath: paths.mcpConfigPath } : {}),

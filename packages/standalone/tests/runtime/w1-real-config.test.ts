@@ -154,6 +154,7 @@ describe('W1 real owner configuration shape', () => {
         max_turns: 10,
         timeout: 1000,
         run_token_budget: 100,
+        codex_thread_token_cap: 150_000,
         tools: { mcp_config: join(root, 'state/mcp-config.json') },
       },
       telegram: {

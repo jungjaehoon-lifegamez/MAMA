@@ -27,7 +27,11 @@ import {
 } from '@jungjaehoon/mama-core/runtime/native-turn';
 import { CodexRuntimeProcess } from '@jungjaehoon/mama-core/runtime/runtime-process';
 import { PersistentCLIAdapter } from '@jungjaehoon/mama-core/runtime/drivers/persistent-cli-adapter';
-import { getSessionPool, type SessionPool } from '@jungjaehoon/mama-core/runtime/session-pool';
+import {
+  DEFAULT_SESSION_TIMEOUT_MS,
+  getSessionPool,
+  type SessionPool,
+} from '@jungjaehoon/mama-core/runtime/session-pool';
 import type { PromptLayer } from '@jungjaehoon/mama-core/runtime/prompt-layers';
 import type {
   BackendType,
@@ -133,6 +137,8 @@ export interface NativeSessionOptions {
   maxTurnMs?: number;
   maxTurns: number;
   runTokenBudget?: number;
+  /** agent.codex_thread_token_cap; omitted: no size cap. */
+  codexThreadTokenCap?: number;
   codexHome?: string;
   /** A member's Codex home copies the owner's managed credential; the owner signs in to its own. */
   codexAuthSourcePath?: string;
@@ -382,6 +388,12 @@ function createDriver(
       effort: nativeOptions.effort,
       createSubagentBridge: bridge,
       onBackendLimits: recordBackendLimits,
+      // A thread ends when Claude's process would: idle past the session pool's timeout. Its
+      // size is capped too, since every call re-reads the whole thread.
+      threadIdleMs: DEFAULT_SESSION_TIMEOUT_MS,
+      ...(options.codexThreadTokenCap === undefined
+        ? {}
+        : { threadInputTokenCap: options.codexThreadTokenCap }),
     });
   }
 

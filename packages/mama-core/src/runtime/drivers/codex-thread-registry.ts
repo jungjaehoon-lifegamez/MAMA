@@ -27,6 +27,8 @@ export interface CodexThreadRecord {
   mcpConfigFingerprint: string;
   createdAt: string;
   lastUsedAt: string;
+  /** Input tokens the last model call on this thread read, i.e. the thread's size then. */
+  lastCallInputTokens?: number;
 }
 
 export type CodexThreadRecordInput = Omit<
@@ -124,6 +126,9 @@ function parseRecord(value: unknown): CodexThreadRecord {
     mcpConfigFingerprint: requireString(record, 'mcpConfigFingerprint'),
     createdAt: requireString(record, 'createdAt'),
     lastUsedAt: requireString(record, 'lastUsedAt'),
+    ...(typeof record.lastCallInputTokens === 'number'
+      ? { lastCallInputTokens: record.lastCallInputTokens }
+      : {}),
   };
 }
 
@@ -195,6 +200,9 @@ export class CodexThreadRegistry {
       mcpConfigFingerprint: input.mcpConfigFingerprint,
       createdAt: existing?.createdAt ?? now,
       lastUsedAt: now,
+      ...(input.lastCallInputTokens === undefined
+        ? {}
+        : { lastCallInputTokens: input.lastCallInputTokens }),
     };
     const temporaryPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
 

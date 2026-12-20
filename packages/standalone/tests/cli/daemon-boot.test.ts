@@ -52,6 +52,7 @@ function config(root: string, backend: 'codex' | 'claude' = 'codex'): W1Config {
       max_turns: 20,
       timeout: 1_000,
       run_token_budget: 100,
+      codex_thread_token_cap: 150_000,
       ...(backend === 'claude' ? { tools: { mcp_config: join(root, 'runtime', 'mcp.json') } } : {}),
     },
     jev: { keyFile: join(root, 'custom-replay-key'), vocabFile: join(root, 'vocab.json') },
