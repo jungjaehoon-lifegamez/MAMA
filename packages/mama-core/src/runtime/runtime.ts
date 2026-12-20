@@ -644,9 +644,8 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
     }
   };
 
-  const deliverClaim = async (row: MailboxRow): Promise<DrainResult> => {
+  const deliverClaim = async (row: MailboxRow, claimedWindow: number): Promise<DrainResult> => {
     const result = { delivered: 0, failed: 0, dead: 0 };
-    const claimedWindow = refusalWindow;
     try {
       const host = row.kind === 'host_job' ? await delivery!.deliverHost?.(row) : 'unhandled';
       if (host === 'handled') {
@@ -944,8 +943,10 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
               })
             : null);
         if (!row) break;
+        // The refusal window the row was claimed in, before a pause can start in between.
+        const claimedWindow = refusalWindow;
         const completion = Promise.resolve()
-          .then(() => deliverClaim(row))
+          .then(() => deliverClaim(row, claimedWindow))
           .finally(() => {
             activeDeliveries.delete(row.id);
             scheduleDrain();

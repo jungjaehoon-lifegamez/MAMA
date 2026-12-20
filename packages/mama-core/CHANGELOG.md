@@ -18,8 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A turn the provider refused before anything in it ran (`NativeTurnRefusedError`, found
   through `turnRefusal`) is no longer an uncertain delivery. The runtime returns the input
-  without spending an attempt, drops its dispatch record (`NativeInputJournal.refused`) and
-  pauses native delivery until the provider's reset, or for a backoff from 15 minutes to an
+  without spending an attempt and drops its dispatch record in the same write
+  (`Mailbox.refuseClaim`), then pauses native delivery until the provider's reset, or for a backoff from 15 minutes to an
   hour; the next turn after it is the probe. `onRefused` and `onRefusalCleared` report a pause
   and its end, and `refusal()` reads it. The Codex driver raises the error for
   `usageLimitExceeded`, the spend and rate limits and `unauthorized` when no tool or native item

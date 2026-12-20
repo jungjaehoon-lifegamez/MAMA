@@ -781,7 +781,6 @@ export class CodexAppServerProcess {
             this.sessions.set(session.sessionKey, state);
           }
         }
-        turnThreadId = state.threadId;
         let prompt = text;
         if (overrides.preparePrompt) {
           try {
@@ -828,6 +827,8 @@ export class CodexAppServerProcess {
           intentionalStop: false,
         };
         const review = callbacks?.reviewCompletion;
+        // From here a turn reads the thread; a failure before this leaves its record alone.
+        turnThreadId = state.threadId;
         const result = await this.startTurn(
           run,
           state.threadId,
