@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- minimatch moves to 11.0.10 to clear its advisories; no MAMA code calls it today. better-sqlite3 is
+  pinned at 12.8.0: a newer driver removed the WAL when a separate reader closed, hiding later
+  writes from other readers. Transformers.js stays on 3.8.1, so stored embeddings and search are
+  unchanged (#598).
+
 ## [8.12.0] - 2026-12-20
 
 ### Added

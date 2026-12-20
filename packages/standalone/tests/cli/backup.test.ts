@@ -111,9 +111,8 @@ async function manifestOf(archive: string): Promise<BackupManifest> {
   let text = '';
   await tar.t({
     file: archive,
-    onReadEntry: (entry) => {
-      if (entry.path === 'manifest.json') entry.on('data', (chunk: Buffer) => (text += chunk));
-      else entry.resume();
+    onReadEntry: async (entry) => {
+      if (entry.path === 'manifest.json') text = await entry.text();
     },
   });
   return JSON.parse(text) as BackupManifest;

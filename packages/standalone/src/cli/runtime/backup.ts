@@ -495,13 +495,6 @@ export function rawStores(root: string): string[] {
     .filter((path) => existsSync(path) && lstatSync(path).isFile());
 }
 
-/** tar's hard-link cache, told nothing: every name is stored whole, as the manifest lists it. */
-class NoLinks extends Map<string, string> {
-  override get(): string | undefined {
-    return undefined;
-  }
-}
-
 /**
  * Write exactly the collected entries, manifest first, each under its archive name, with modes
  * and symlinks as they are. The file is created 0600 and flushed to disk before it returns.
@@ -522,7 +515,11 @@ export async function writeArchive(
       gzip: true,
       preservePaths: true,
       noDirRecurse: true,
-      linkCache: new NoLinks() as never,
+      // The manifest stores each hard-linked name as a whole file, not a tar link.
+      filter: (_path, entry) => {
+        if ('nlink' in entry) entry.nlink = 1;
+        return true;
+      },
       onWriteEntry: (entry) => {
         const directory = entry.path.endsWith('/');
         const name = names.get(directory ? entry.path.slice(0, -1) : entry.path);
@@ -554,23 +551,20 @@ export function syncPath(path: string): void {
 export async function verifyArchive(file: string, manifest: BackupManifest): Promise<void> {
   const expected = new Map(manifest.entries.map((entry) => [entry.path, entry]));
   const seen = new Set<string>();
-  const pending: Promise<void>[] = [];
   let first: string | null = null;
   const problems: string[] = [];
   await tar.t({
     file,
-    onReadEntry: (entry) => {
+    onReadEntry: async (entry) => {
       const path = entry.path.replace(/\/+$/, '');
       const isFirst = first === null;
       first ??= path;
       if (isFirst && path === 'manifest.json') {
-        entry.resume();
         return;
       }
       const want = expected.get(path);
       if (!want || seen.has(path)) {
         problems.push(want ? `${path} appears twice` : `${path} is not in the manifest`);
-        entry.resume();
         return;
       }
       seen.add(path);
@@ -591,22 +585,13 @@ export async function verifyArchive(file: string, manifest: BackupManifest): Pro
         problems.push(`${path} links elsewhere`);
       }
       if (type !== 'file') {
-        entry.resume();
         return;
       }
       const hash = createHash('sha256');
-      pending.push(
-        new Promise((resolvePromise) => {
-          entry.on('data', (chunk: Buffer) => hash.update(chunk));
-          entry.on('end', () => {
-            if (hash.digest('hex') !== want.sha256) problems.push(`${path} changed while archived`);
-            resolvePromise();
-          });
-        })
-      );
+      for await (const chunk of entry.body) hash.update(chunk);
+      if (hash.digest('hex') !== want.sha256) problems.push(`${path} changed while archived`);
     },
   });
-  await Promise.all(pending);
   if (first !== 'manifest.json') problems.push('the manifest is not the first entry');
   for (const path of expected.keys()) if (!seen.has(path)) problems.push(`${path} is missing`);
   for (const path of manifest.databases) {

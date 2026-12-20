@@ -40,10 +40,11 @@
   },
   "dependencies": {
     "@jungjaehoon/mama-core": "workspace:*",
-    "@modelcontextprotocol/sdk": "^1.0.1"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "better-sqlite3": "^12.8.0",
+    "better-sqlite3": "12.8.0",
     "vitest": "^1.0.0"
   },
   "files": [

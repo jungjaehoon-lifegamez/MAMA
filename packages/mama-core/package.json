@@ -68,9 +68,9 @@
   },
   "dependencies": {
     "@huggingface/transformers": "^3.8.1",
-    "better-sqlite3": "^12.8.0",
+    "better-sqlite3": "12.8.0",
     "js-tiktoken": "^1.0.21",
-    "minimatch": "^10.1.1"
+    "minimatch": "^11.0.10"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",

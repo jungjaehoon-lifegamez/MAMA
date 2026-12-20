@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an hour without the backend lost every message that came in. Only answered orders count now;
   messages kept by failed turns wait for up to a day, and ones already logged as
   `record order lost` within that day are ordered again at the next start (#599).
+- Backups and restores use tar 8.0.5, which fixes the archive path and symlink escapes in 7.x.
+  Hard-linked files are still stored as separate whole files (#598).
+- Slack, Discord, Telegram (grammy), YAML and the Viewer's sanitizer move to patched releases.
+  Host commands still work for a Telegram bot that reports no username (#598).
+- better-sqlite3 is pinned at 12.8.0, as in mama-core (#598).
 
 ## [0.85.0] - 2026-12-20
 
