@@ -307,9 +307,25 @@ npm install -g @jungjaehoon/mama-os
 
 On Linux x64, set `ONNXRUNTIME_NODE_INSTALL_CUDA=skip` for that command
 (`ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install -g @jungjaehoon/mama-os`). Otherwise the embedding
-library tries to download GPU files that are no longer published, and the install fails. MAMA runs
-its embeddings on the CPU, so it does not need them. The install command and `mama update` already
-set this.
+library downloads about 340 MB of GPU files from GitHub, and the install fails whenever that file
+is unavailable (it answered 404 in November 2026). MAMA runs its embeddings on the CPU, so it does
+not need them. The install command and `mama update` already set this.
+
+On Linux, the install command's one administrator step does not run on this path. Do it once
+yourself, before setup, or setup stops at each missing part and names it:
+
+```bash
+sudo apt-get update
+sudo apt-get install -y bubblewrap socat python3-venv
+sudo install -d -m 0755 /var/lib/mama
+sudo install -d -o "$USER" -m 0700 /var/lib/mama/"$USER"
+sudo loginctl enable-linger "$USER"
+```
+
+`bubblewrap` and `socat` are Claude's shell sandbox, and setup refuses a Claude backend without
+them. `python3-venv` is for the document tools. `/var/lib/mama/<you>` holds member workspaces and
+the document tools, inside a `/var/lib/mama` that root owns, as the install command makes it.
+Linger keeps MAMA running after you log out.
 
 Then you or your agent run setup with its variables, and setup goes on as above from the setup
 page:
