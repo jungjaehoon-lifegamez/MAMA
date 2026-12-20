@@ -69,6 +69,10 @@ sessions often lived. The cut happens between turns, never inside one.
   `usage_limit_exceeded`); the runtime's pause and probe; owner notices on pause, resume and at
   80% of a limit window. Claude's driver does not raise the refusal yet: no refused Claude turn
   has been recorded to classify from, so a Claude refusal still parks the input uncertain.
+- After a pause, only the latest report runs (owner, 2026-12-20). The scheduler already queues
+  no new report while one waits, so one old report waits; at delivery a reminder or full report
+  whose hour has passed is skipped and the next tick queues the current hour's. Daily pages are
+  kept.
 
 ## Check
 

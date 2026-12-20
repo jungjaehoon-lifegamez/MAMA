@@ -1145,6 +1145,8 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
                 throw new Error('Report scheduler is not available for a scheduled result');
               await reportScheduler.onResult(row, result);
             },
+            // The scheduler starts after the owner runtime; a report queued before it runs as queued.
+            reportStale: (row) => reportScheduler?.staleReason(row) ?? null,
           }),
       onStimulusDead: (row, reason) =>
         logger.error(

@@ -146,6 +146,8 @@ export interface StimulusDeliveryOptions {
   onSourceResult?: (row: MailboxRow, result: NativeTurnResult) => void | Promise<void>;
   /** Scheduled report results only; record orders never reach the owner. */
   onScheduledResult?: (row: MailboxRow, result: NativeTurnResult) => void | Promise<void>;
+  /** Why a queued scheduled report should be skipped instead of run, or null. */
+  reportStale?: (row: MailboxRow) => string | null;
   onDelivered?: (row: MailboxRow, modelRunId: string | null) => void | Promise<void>;
   onFailed?: (row: MailboxRow, reason: string, modelRunId: string | null) => void | Promise<void>;
   /** A live delta acked without a turn because every line was history when it was accepted. */
@@ -703,7 +705,9 @@ async function planTurn(row: MailboxRow, options: StimulusDeliveryOptions): Prom
           }),
       };
     }
-    if (row.channelKey === REPORT_CHANNEL)
+    if (row.channelKey === REPORT_CHANNEL) {
+      const stale = options.reportStale?.(row) ?? null;
+      if (stale !== null) return { kind: 'skip', reason: stale };
       return {
         kind: 'turn',
         lessonQuery: null,
@@ -714,6 +718,7 @@ async function planTurn(row: MailboxRow, options: StimulusDeliveryOptions): Prom
             messenger: options.formattingRoutes?.reports ?? 'telegram',
           }),
       };
+    }
     throw new Error(`Scheduled input on unknown channel ${row.channelKey}`);
   }
   throw new Error(`No owner turn is assembled for stimulus kind ${row.kind ?? 'unknown'}`);

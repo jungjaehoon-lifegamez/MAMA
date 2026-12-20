@@ -195,6 +195,7 @@ export interface OwnerRuntimeOptions {
   onOwnerResult?: StimulusDeliveryOptions['onOwnerResult'];
   onSourceResult?: StimulusDeliveryOptions['onSourceResult'];
   onScheduledResult?: StimulusDeliveryOptions['onScheduledResult'];
+  reportStale?: StimulusDeliveryOptions['reportStale'];
   onStimulusDelivered?: StimulusDeliveryOptions['onDelivered'];
   onStimulusFailed?: StimulusDeliveryOptions['onFailed'];
   onStimulusUncertain?: StimulusDeliveryOptions['onUncertain'];
@@ -1040,6 +1041,7 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
       ...(upkeep === undefined ? {} : { upkeep }),
       ...(options.onOwnerResult === undefined ? {} : { onOwnerResult: options.onOwnerResult }),
       ...(options.onSourceResult === undefined ? {} : { onSourceResult: options.onSourceResult }),
+      ...(options.reportStale === undefined ? {} : { reportStale: options.reportStale }),
       ...(options.onScheduledResult === undefined
         ? {}
         : { onScheduledResult: options.onScheduledResult }),

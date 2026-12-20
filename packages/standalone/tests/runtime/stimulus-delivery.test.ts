@@ -711,6 +711,30 @@ describe('one stimulus intake and delivery', () => {
     expect(order).toEqual(['record', 'route']);
   });
 
+  it('skips a report the scheduler calls stale without a turn', async () => {
+    const delivered = vi.fn();
+    const skipped = vi.fn();
+    const delivery = createDelivery({
+      onDelivered: delivered,
+      onSkipped: skipped,
+      reportStale: (row) =>
+        (row.payload as { hourKey?: string }).hourKey === '2026-12-20:17' ? 'past its hour' : null,
+    });
+    const ctx = context(() => {});
+    await delivery.deliver(
+      claimed({
+        stimulusId: 'report:2026-12-20:17:fixture',
+        kind: 'scheduled',
+        channelKey: 'schedule',
+        payload: { report: 'reminder', hourKey: '2026-12-20:17' },
+      }),
+      ctx
+    );
+    expect((ctx as unknown as { run: ReturnType<typeof vi.fn> }).run).not.toHaveBeenCalled();
+    expect(delivered).toHaveBeenCalledOnce();
+    expect(skipped.mock.calls[0]?.[1]).toBe('past its hour');
+  });
+
   it('gives a delta with only history lines no turn and no record order', async () => {
     const records = recordOrders();
     const delivered = vi.fn();

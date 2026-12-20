@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and once when it resumes. On 2026-12-11 a usage limit failed 282 turns in a row and nobody was
   told. The owner is also told when a reported limit window passes 80%. Codex refusals are
   recognised; Claude's are not yet.
+- A reminder or full report whose hour passed while it waited (behind a pause, for example) is
+  skipped without a turn, and the current hour's report runs instead (owner, 2026-12-20: only
+  the latest). Daily pages are always written.
 
 ### Changed
 
