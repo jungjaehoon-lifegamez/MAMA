@@ -820,8 +820,7 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
       const refused = turnRefusal(error);
       if (refused) {
         // Nothing in the turn ran: the input goes back unspent and unmarked.
-        mailbox!.nativeInputs.refused(row.id);
-        mailbox!.deferClaim(row.id);
+        mailbox!.refuseClaim(row.id);
         result.failed += 1;
         await pauseForRefusal(row, refused);
         return result;
