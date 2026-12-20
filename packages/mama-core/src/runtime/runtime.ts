@@ -593,6 +593,8 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
   let refusalTimer: NodeJS.Timeout | undefined;
   const refusalHolds = (): boolean => refusal !== null && Date.now() < refusal.until;
   const pauseForRefusal = async (row: MailboxRow, refused: NativeTurnRefusedError) => {
+    // A turn already in flight when the pause began is refused too; it changes nothing.
+    if (refusalHolds()) return;
     const now = Date.now();
     refusalBackoffMs = Math.min(Math.max(refusalBackoffMs * 2, 15 * 60_000), 60 * 60_000);
     const until =

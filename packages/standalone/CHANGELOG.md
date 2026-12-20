@@ -30,7 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- On Codex, the common session starts a new thread after 30 idle minutes, as on Claude, and when
+- On Codex, every session starts a new thread after 30 idle minutes, as on Claude, and when
   the last call read more than `agent.codex_thread_token_cap` tokens (default 150,000). Every
   Codex call re-reads its whole thread: in December one stayed near 250,000 tokens a call until
   the usage limit refused its compaction. The new thread starts with the same session-start

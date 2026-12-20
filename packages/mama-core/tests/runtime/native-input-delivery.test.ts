@@ -977,6 +977,55 @@ describe('v7 R2: native acceptance is durable and separate from adapter completi
     expect(h.runtime.refusal()).toBeNull();
   });
 
+  it('keeps the first pause when a turn already in flight is refused too', async () => {
+    let calls = 0;
+    const resetsAt = Date.now() + 60_000;
+    const refused: number[] = [];
+    const native: NativeSessionHandle = {
+      stop: async () => {},
+      runTurn: async (_content, request) => {
+        calls++;
+        const inputId = request!.nativeInputId!;
+        request!.streamCallbacks!.onInputDispatch!({
+          backend: 'codex',
+          sessionId: 'thread',
+          inputId,
+        });
+        throw new NativeTurnRefusedError(
+          'usage limit',
+          'usage_limit',
+          calls === 1 ? resetsAt : undefined
+        );
+      },
+    };
+    const h = await boot(
+      {
+        deliver: async (_row, context) => {
+          await h.runtime.runNative(context.nativeInputId, [{ type: 'text', text: 'request' }]);
+        },
+        onRefused: (_row, refusal) => {
+          refused.push(refusal.until);
+        },
+        maxPendingInputs: 2,
+      } as never,
+      undefined,
+      native
+    );
+    h.accept();
+    h.runtime.accept({
+      id: 'input-2',
+      kind: 'owner_message',
+      principalId: 'owner',
+      channelKey: 'channel',
+      occurredAt: Date.now(),
+      payload: { text: 'second' },
+    });
+    await h.runtime.drainOnce();
+    expect(refused).toEqual([resetsAt]);
+    expect(h.runtime.refusal()?.until).toBe(resetsAt);
+    expect(h.runtime.mailbox!.readInput('input-2', 'owner')?.status).toBe('pending');
+  });
+
   it('executes only a currently claimed input through the runtime-owned native session', async () => {
     let calls = 0;
     let invokedId = '';

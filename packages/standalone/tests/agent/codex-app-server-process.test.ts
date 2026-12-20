@@ -958,6 +958,23 @@ describe('Story: Codex app-server process', () => {
     }
   });
 
+  it('ends a thread recorded before the cap existed once it has been idle', async () => {
+    const item = fixture();
+    const proc = new CodexAppServerProcess({ ...item.options, threadIdleMs: 30 * 60_000 });
+    try {
+      await proc.prompt('first');
+      const path = join(item.options.registryRoot!, `${fingerprintText('session-a')}.json`);
+      // The shape the live 2026-12-10 record has: no size, last used when it was created.
+      const legacy = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+      delete legacy.lastCallInputTokens;
+      legacy.createdAt = legacy.lastUsedAt = '2026-12-10T09:35:30.459Z';
+      writeFileSync(path, `${JSON.stringify(legacy)}\n`, { mode: 0o600 });
+      expect(proc.getSessionPolicyStatus()).toBe('missing');
+    } finally {
+      await proc.stop();
+    }
+  });
+
   it('reports a thread idle past the limit as missing', async () => {
     const item = fixture();
     const proc = new CodexAppServerProcess({ ...item.options, threadIdleMs: 40 });

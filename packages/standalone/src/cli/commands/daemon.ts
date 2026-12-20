@@ -836,9 +836,17 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
         : `the ${config.agent.backend} login is not signed in`;
     // Warn once per limit window when it passes this share, before a refusal pauses delivery.
     const LIMIT_WARNING_PERCENT = 80;
+    const warnedWindows = new Set<string>();
     stopLimitWatch = watchBackendLimits((limits) => {
       for (const window of limits.windows) {
-        if (window.usedPercent < LIMIT_WARNING_PERCENT) continue;
+        const windowKey = `${limits.backend}:${limits.bucket ?? ''}:${window.window}`;
+        // Once while the window stays over the share; a reset below it arms the next warning.
+        if (window.usedPercent < LIMIT_WARNING_PERCENT) {
+          warnedWindows.delete(windowKey);
+          continue;
+        }
+        if (warnedWindows.has(windowKey)) continue;
+        warnedWindows.add(windowKey);
         const resets =
           window.resetsAt === null
             ? 'at an unreported time'
