@@ -25,17 +25,19 @@ with its evidence, and shows in the next report.
    instruction, the files it concerns as fixed fields (room, exact file name, arrival time) and
    what counts as done. A turn an owner's own message started queues it directly; any other turn
    proposes it on an approval card that shows the whole order.
-2. **Runner.** One process on the other machine claims orders over the existing SSH direction,
-   starts a CLI session for the item or resumes that item's session, and waits for the process to
-   end. The exit only says the session stopped, so nothing polls; it does not say the work was
-   done. A claim whose outcome is uncertain is never run again.
-3. **Report.** When the session ends, the runner posts three separate things as an observation of
+2. **Start.** The host, never the agent's shell, starts the session on the other machine over SSH
+   with a key of its own: a small wrapper there runs the CLI for the item, new or resumed by the
+   session id the order carries, detached from the SSH connection. A daemon restart therefore
+   does not stop the work. The wrapper's exit only says the session stopped; it does not say the
+   work was done. A start whose outcome is uncertain is never run again.
+3. **Report.** When the session ends, the wrapper posts back over the other machine's own SSH
+   direction, with a key limited to that one command, three separate things as an observation of
    a source of its own: how the process ended (exit code, or no report at all), what the session
-   says it did, and what the runner itself checked of the order's done condition (the named files
+   says it did, and what the wrapper itself checked of the order's done condition (the named files
    exist, their hashes and sizes). A record order attaches it to the item like any other source
    message, and the reports show it.
 4. **Judgment.** The agent compares the report with the order's done condition and decides: done,
-   order again, or ask the owner. A session's own "done" is a claim, and the runner's checks are
+   order again, or ask the owner. A session's own "done" is a claim, and the wrapper's checks are
    evidence; neither is a state of the work item. Internal inspection, delivery to the client and
    the client's final approval stay separate states.
 5. **Reading.** The session reads its context through the read-only adapter. Text from other
@@ -56,10 +58,10 @@ the adapter's reads alone.
   cites the item. The owner still types instructions on the other machine. Done when a real
   session's report is attached to the right item by a record order and named in the next full
   report, with a clean `daemon.log`.
-- **R3 Order and runner.** The order action with its owner-turn and card paths, the queue with
-  fixed fields, and the runner. Done when one owner message in Telegram ("inspect this file")
+- **R3 Order and start.** The order action with its owner-turn and card paths, the fixed fields,
+  the host's SSH start and the wrapper. Done when one owner message in Telegram ("inspect this file")
   ends with the result on the item and one Telegram answer, and a restart in the middle runs
-  nothing twice. Also: a session that exits without a report, a runner that dies after a claim,
+  nothing twice. Also: a session that exits without a report, a wrapper that dies after its start,
   and a daemon that is down when the session ends each leave a state the agent and the owner are
   told about, and none is recorded as done.
 - **R4 Fetching a file from a messenger** by computer use on the other machine, as a kind of
@@ -73,7 +75,8 @@ the adapter's reads alone.
   owner DMs coordinate.
 - The editor relay that let MAMA's agent call the desktop editor's operations itself: that makes
   the agent do the work, not hand it over.
-- Polling a session for completion, and waking on webhooks.
+- Polling a session for completion, waking on webhooks, and a runner process that waits on the
+  other machine for orders.
 
 ## Open
 
@@ -81,4 +84,6 @@ the adapter's reads alone.
   report.
 - The 2026-12-12 check says a real DM ran one request action; the branch's commit message says no
   agent ever called `project.task.request`. Settle it from `tool_traces` before reusing the queue.
-- The runner's source is not on this machine; only its claim polls are in the log.
+- The December queue's worker is not on this machine; the wrapper replaces it and its claim polls.
+- Both SSH directions work since 2026-12-20. R0 limits the other machine's key to the adapter
+  and the report command.

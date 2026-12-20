@@ -3258,3 +3258,9 @@ The implementation writes raw/index data during import only. Replay is the owner
 - Result: the other machine pulled an order file from the Mac over its existing SSH direction, ran it through `claude -p` (Claude Code 2.1.346) and `codex exec -` (codex-cli 0.177.4), and wrote each answer back to the Mac. A second `claude -p --resume <session id>`, with the id read back from the Mac, answered with the code word given in the first call.
 - Evidence: both answers carried the random value in the order; the resumed call returned the first call's random word; the first call's JSON result had `is_error` false and a session id.
 - Still open: the commands were typed by the owner, not started by a runner or by an agent's order. Codex resume was not tried. PowerShell wraps Codex's stderr as an error record, so the two streams must be read apart. R0 in [remote-work.md](work/remote-work.md) has to say what an order may do on that machine.
+
+### Remote work probe: the Mac starts both CLIs on the other machine (2026-12-20)
+
+- Result: once the owner had set up access to the other machine, a command sent from the Mac ran `claude -p` and `codex exec -` there and each returned the random value given. remote-work.md now starts sessions from the host over SSH and takes reports back over the other direction; the waiting runner is dropped.
+- Evidence: both answers matched the value.
+- Still open: a detached start that outlives the SSH connection, and the report coming back from the wrapper, are not built.
