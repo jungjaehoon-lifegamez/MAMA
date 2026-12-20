@@ -103,17 +103,18 @@ function noUpdate(
 }
 
 // The order's own turn, as the runtime leaves it: committed when the model answered, failed when
-// the backend did not.
+// the backend did not, or failed with output when the model answered and the turn then failed.
 function turn(
   adapter: Awaited<ReturnType<typeof database>>,
   orderId: string,
-  status: 'committed' | 'failed'
+  status: 'committed' | 'failed',
+  outputTokens: number | null = null
 ) {
   adapter
     .prepare(
-      `INSERT INTO model_runs (model_run_id, status, created_at, input_refs_json) VALUES (?, ?, 1, ?)`
+      `INSERT INTO model_runs (model_run_id, status, created_at, input_refs_json, output_tokens) VALUES (?, ?, 1, ?, ?)`
     )
-    .run(`turn-${orderId}`, status, JSON.stringify({ sourceMessageRef: orderId }));
+    .run(`turn-${orderId}`, status, JSON.stringify({ sourceMessageRef: orderId }), outputTokens);
 }
 
 function orders(adapter: Awaited<ReturnType<typeof database>>) {
@@ -530,6 +531,26 @@ describe('record orders', () => {
       expect.objectContaining({ type: 'lost', attempt: RECORD_ORDER_MAX_ATTEMPTS }),
     ]);
     expect(timers).toEqual([]);
+  });
+
+  it('counts a turn that failed after the model produced output as an attempt', async () => {
+    const adapter = await database();
+    for (let attempt = 1; attempt <= RECORD_ORDER_MAX_ATTEMPTS; attempt += 1) {
+      store(adapter, recordOrderPayload(delta, attempt), 'acked');
+      turn(adapter, `record:${delta.stimulusId}:${attempt}`, 'failed', attempt === 3 ? 0 : 120);
+    }
+    const first = orders(adapter);
+    first.port.recover();
+    expect(first.events).toEqual([expect.objectContaining({ type: 'waiting' })]);
+    first.port.stop();
+
+    const fourth = RECORD_ORDER_MAX_ATTEMPTS + 1;
+    store(adapter, recordOrderPayload(delta, fourth), 'acked');
+    turn(adapter, `record:${delta.stimulusId}:${fourth}`, 'failed', 80);
+    const second = orders(adapter);
+    second.port.recover();
+    expect(second.events).toEqual([expect.objectContaining({ type: 'lost', attempt: fourth })]);
+    expect(second.timers).toEqual([]);
   });
 
   it('clears a batch by a plain no-update in its own fourth order', async () => {

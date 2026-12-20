@@ -101,10 +101,12 @@ function noUpdateIn(
 }
 
 /**
- * How many of these orders the model answered: a turn of their own that committed. A turn that
- * failed (the backend was down or out of quota) made no attempt at recording, so it does not
- * count toward RECORD_ORDER_MAX_ATTEMPTS. On 2026-12-11 a usage limit failed every order for an
- * hour, and 16 batches used their three attempts in ten minutes with no model reading them.
+ * How many of these orders the model answered: a turn of their own that committed, or that
+ * failed after the model produced output (7 of the 361 failed record-order runs by 2026-12-20).
+ * A turn that failed with no output (the backend was down or out of quota) made no attempt at
+ * recording, so it does not count toward RECORD_ORDER_MAX_ATTEMPTS. On 2026-12-11 a usage limit
+ * failed every order for an hour, and 16 batches used their three attempts in ten minutes with
+ * no model reading them.
  */
 function answeredOrders(adapter: DatabaseAdapter, orderIds: readonly string[]): number {
   if (orderIds.length === 0) return 0;
@@ -112,7 +114,8 @@ function answeredOrders(adapter: DatabaseAdapter, orderIds: readonly string[]): 
     .prepare(
       `SELECT count(DISTINCT json_extract(input_refs_json, '$.sourceMessageRef')) AS n
          FROM model_runs
-        WHERE parent_model_run_id IS NULL AND status = 'committed'
+        WHERE parent_model_run_id IS NULL
+          AND (status = 'committed' OR (status = 'failed' AND coalesce(output_tokens, 0) > 0))
           AND json_extract(input_refs_json, '$.sourceMessageRef') IN (${orderIds.map(() => '?').join(',')})`
     )
     .get(...orderIds) as { n: number } | undefined;
