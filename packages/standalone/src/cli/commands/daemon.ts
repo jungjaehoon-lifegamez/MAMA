@@ -839,8 +839,8 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
     const warnedWindows = new Set<string>();
     stopLimitWatch = watchBackendLimits((limits) => {
       for (const window of limits.windows) {
-        const windowKey = `${limits.backend}:${limits.bucket ?? ''}:${window.window}`;
-        // Once while the window stays over the share; a reset below it arms the next warning.
+        // One warning per window: its reset time names it, and the next window warns again.
+        const windowKey = `${limits.backend}:${limits.bucket ?? ''}:${window.window}:${window.resetsAt ?? 'unknown'}`;
         if (window.usedPercent < LIMIT_WARNING_PERCENT) {
           warnedWindows.delete(windowKey);
           continue;
@@ -853,12 +853,14 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
             : localNow(window.resetsAt, timeZone.get());
         void sendOwnerNotice(
           `MAMA: the ${limits.backend} login has used ${Math.round(window.usedPercent)}% of its ${window.window} limit; it resets ${resets}. Delivery pauses if the limit is reached.`,
-          `limit-warning:${limits.backend}:${limits.bucket ?? ''}:${window.window}:${window.resetsAt ?? 'unknown'}`
-        ).catch((error: unknown) =>
+          `limit-warning:${windowKey}`
+        ).catch((error: unknown) => {
+          // Not sent: the next report over the share tries again.
+          warnedWindows.delete(windowKey);
           logger.error(
             `limit warning not sent: ${error instanceof Error ? error.message : String(error)}`
-          )
-        );
+          );
+        });
       }
     });
     const sendSecurityAlert = async (text: string, key: string): Promise<void> => {

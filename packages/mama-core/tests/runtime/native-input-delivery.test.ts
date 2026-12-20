@@ -1026,6 +1026,83 @@ describe('v7 R2: native acceptance is durable and separate from adapter completi
     expect(h.runtime.mailbox!.readInput('input-2', 'owner')?.status).toBe('pending');
   });
 
+  it('does not let a turn that began before the pause clear it', async () => {
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const accepted: string[] = [];
+    const refused: string[] = [];
+    const cleared = vi.fn();
+    const native: NativeSessionHandle = {
+      stop: async () => {},
+      runTurn: async (content, request) => {
+        const text = (content[0] as { text: string }).text;
+        const inputId = request!.nativeInputId!;
+        request!.streamCallbacks!.onInputDispatch!({
+          backend: 'codex',
+          sessionId: 'thread',
+          inputId,
+        });
+        request!.streamCallbacks!.onAccepted!({
+          backend: 'codex',
+          sessionId: 'thread',
+          turnId: text,
+        });
+        accepted.push(text);
+        if (text === 'input-2') {
+          throw new NativeTurnRefusedError('usage limit', 'usage_limit', Date.now() + 60_000);
+        }
+        await held;
+        return {
+          response: 'native answer',
+          turns: 1,
+          history: [],
+          totalUsage: { input_tokens: 1, output_tokens: 1 },
+          stopReason: 'end_turn',
+          modelRunId: null,
+          modelRunProvenance: 'backend_no_run',
+        };
+      },
+    };
+    const h = await boot(
+      {
+        maxPerTick: 1,
+        deliver: async (row, context) => {
+          await h.runtime.runNative(context.nativeInputId, [
+            { type: 'text', text: row.stimulusId },
+          ]);
+        },
+        onRefused: (row) => {
+          refused.push(row.stimulusId);
+        },
+        onRefusalCleared: cleared,
+      } as never,
+      undefined,
+      native
+    );
+    h.accept();
+    const firstDrain = h.runtime.drainOnce();
+    try {
+      await vi.waitFor(() => expect(accepted).toEqual(['input-1']));
+      h.runtime.accept({
+        id: 'input-2',
+        kind: 'owner_message',
+        principalId: 'owner',
+        channelKey: 'channel',
+        occurredAt: Date.now(),
+        payload: { text: 'second' },
+      });
+      await vi.waitFor(() => expect(refused).toEqual(['input-2']));
+    } finally {
+      finish();
+      await firstDrain;
+    }
+    await vi.waitFor(() => expect(h.read()?.status).toBe('acked'));
+    expect(cleared).not.toHaveBeenCalled();
+    expect(h.runtime.refusal()).toMatchObject({ reason: 'usage_limit' });
+  });
+
   it('executes only a currently claimed input through the runtime-owned native session', async () => {
     let calls = 0;
     let invokedId = '';

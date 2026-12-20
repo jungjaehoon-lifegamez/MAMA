@@ -643,6 +643,7 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
 
   const deliverClaim = async (row: MailboxRow): Promise<DrainResult> => {
     const result = { delivered: 0, failed: 0, dead: 0 };
+    const claimedAt = Date.now();
     try {
       const host = row.kind === 'host_job' ? await delivery!.deliverHost?.(row) : 'unhandled';
       if (host === 'handled') {
@@ -805,7 +806,8 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
       }
       mailbox!.nativeInputs.settle(row.id);
       result.delivered += 1;
-      if (invoked) await clearRefusal();
+      // Only a turn claimed after the pause began proves the provider answers again.
+      if (invoked && refusal !== null && claimedAt >= refusal.since) await clearRefusal();
       await announceSettled(row);
     } catch (error) {
       // A consumer erased a cancelled waiter while it held a delivery slot. No row remains to

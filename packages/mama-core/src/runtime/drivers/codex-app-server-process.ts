@@ -254,6 +254,10 @@ interface PendingTurn {
   onToolComplete?: PromptCallbacks['onToolComplete'];
   onSubagentStart?: PromptCallbacks['onSubagentStart'];
   nativeItems: Map<string, { name: string; completed: boolean }>;
+  /** Another input was steered into this turn; a refusal would lose it, so it is not one. */
+  steered?: boolean;
+  /** The turn started a child agent, whose work the parent's maps do not show. */
+  delegated?: boolean;
   resolve: (result: PromptResult) => void;
   reject: (error: Error) => void;
 }
@@ -877,11 +881,16 @@ export class CodexAppServerProcess {
           overrides.runTokenBudget,
           undefined,
           session.restrictedReadRoots
-        );
+        ).catch((error: unknown) => {
+          // The first turn already ran: a refused review is not a turn where nothing ran.
+          throw error instanceof NativeTurnRefusedError ? new Error(error.message) : error;
+        });
         this.recordThreadUse(session.sessionKey, state.threadId);
         return reviewed;
       } catch (error: unknown) {
         const opened = this.sessions.get(session.sessionKey);
+        // A failed turn still read its thread: a runaway thread must reach the cap.
+        if (opened?.threadId) this.recordThreadUse(session.sessionKey, opened.threadId);
         if (opened?.unproven && error instanceof CodexTurnRejectedError) {
           // Live 2026-09-25: a first turn rejected for input length left the thread saved
           // although Codex kept no rollout for it, and every later turn failed with "no
@@ -932,6 +941,7 @@ export class CodexAppServerProcess {
     // The core journals this input only after the exact target is known active,
     // but before the RPC can write anything to the native transport.
     beforeSend?.();
+    active.steered = true;
     let response: unknown;
     try {
       response = await this.request(
@@ -1003,6 +1013,10 @@ export class CodexAppServerProcess {
 
   /** Why a stored thread should not be resumed, or null when it may be. */
   private threadSpent(record: CodexThreadRecord): string | null {
+    // Ending the thread would stop a child agent still working in it.
+    if ([...this.subagents.values()].some((child) => child.sessionKey === record.sessionKey)) {
+      return null;
+    }
     const cap = this.options.threadInputTokenCap ?? 0;
     if (cap > 0 && (record.lastCallInputTokens ?? 0) > cap) {
       return `its last call read ${record.lastCallInputTokens} input tokens, over the cap of ${cap}`;
@@ -2024,7 +2038,18 @@ export class CodexAppServerProcess {
       const info = object(completed.error)?.codexErrorInfo;
       const refusal = typeof info === 'string' ? CODEX_REFUSALS[info] : undefined;
       // A refusal counts only when nothing in the turn ran; otherwise its effects are unknown.
-      if (refusal && turn.nativeItems.size === 0 && turn.toolCallResults.size === 0) {
+      const sessionKey = this.threadContexts.get(turn.threadId)?.sessionKey;
+      const delegated =
+        turn.delegated === true ||
+        (sessionKey !== undefined &&
+          [...this.subagents.values()].some((child) => child.sessionKey === sessionKey));
+      if (
+        refusal &&
+        !turn.steered &&
+        !delegated &&
+        turn.nativeItems.size === 0 &&
+        turn.toolCallResults.size === 0
+      ) {
         this.failTurn(
           turn.threadId,
           new NativeTurnRefusedError(message, refusal, this.limitResetAt())
@@ -2168,6 +2193,8 @@ export class CodexAppServerProcess {
           return false;
         }
         if (item.kind === 'started') {
+          const parentTurn = this.turns.get(threadId);
+          if (parentTurn) parentTurn.delegated = true;
           this.registerSubagent(threadId, item);
         } else if (item.kind === 'completed') {
           this.observeParentSideCompletion(threadId, item);
@@ -2529,6 +2556,7 @@ export class CodexAppServerProcess {
     const threadId = this.sessions.get(sessionKey)?.threadId;
     if (threadId) {
       this.threadContexts.delete(threadId);
+      this.lastCallInputTokens.delete(threadId);
     }
     for (const agentThreadId of [...this.subagents.keys()]) {
       const child = this.subagents.get(agentThreadId);

@@ -243,4 +243,23 @@ describe('native host-tool loop signatures', () => {
       expect(layer).not.toBeInstanceOf(NativeInputUncertainError);
     }
   });
+
+  it('finds no refusal beneath a layer that found effects or an uncertain dispatch', () => {
+    const refused = new NativeTurnRefusedError('usage limit', 'usage_limit');
+    expect(turnRefusal(Object.assign(new Error('outer'), { cause: refused }))).toBe(refused);
+    expect(
+      turnRefusal(
+        Object.assign(new Error('effects'), { code: 'MUTATION_OUTCOME_UNKNOWN', cause: refused })
+      )
+    ).toBeUndefined();
+    expect(
+      turnRefusal(
+        new NativeInputUncertainError(
+          'uncertain',
+          { backend: 'codex', sessionId: 'thread', inputId: 'input' },
+          refused
+        )
+      )
+    ).toBeUndefined();
+  });
 });

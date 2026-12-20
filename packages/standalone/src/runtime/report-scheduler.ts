@@ -324,10 +324,12 @@ export function createReportScheduler(options: ReportSchedulerOptions) {
       const { report, hourKey } = scheduledReport(row.payload);
       // Before the first tick (a report restored at boot) nothing says the hour has passed.
       if (report === 'daily' || now === undefined) return null;
-      const current = localTime(now).hourKey;
-      return hourKey === current
-        ? null
-        : `${report} report for ${hourKey} is past its hour; the report for ${current} runs instead`;
+      const { hour, hourKey: current } = localTime(now);
+      if (hourKey === current) return null;
+      // Without a report of its own this hour, the late one is still the latest: it runs.
+      return reportOfHour(hour) !== null
+        ? `${report} report for ${hourKey} is past its hour; the report for ${current} runs instead`
+        : null;
     },
     onResult: async (
       row: Pick<MailboxRow, 'stimulusId' | 'payload' | 'occurredAt'>,

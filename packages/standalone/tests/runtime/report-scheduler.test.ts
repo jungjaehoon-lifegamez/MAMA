@@ -99,6 +99,8 @@ describe('KST report scheduler', () => {
     expect(ctx.scheduler.staleReason(row, new Date('2026-12-20T12:10:00Z'))).toMatch(
       /2026-12-20:17.*past its hour/
     );
+    // 22:10 KST has no report of its own (reminders end at 21), so the late one still runs.
+    expect(ctx.scheduler.staleReason(row, new Date('2026-12-20T13:10:00Z'))).toBeNull();
     const daily = {
       ...row,
       payload: { report: 'daily', hourKey: '2026-12-19:23', day: '2026-12-19' },

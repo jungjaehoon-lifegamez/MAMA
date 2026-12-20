@@ -93,6 +93,9 @@ export class NativeTurnRefusedError extends Error {
 export function turnRefusal(error: unknown): NativeTurnRefusedError | undefined {
   for (let current = error, depth = 0; current && depth < 8; depth++) {
     if (current instanceof NativeTurnRefusedError) return current;
+    // A layer that found effects, or an uncertain dispatch, wins over a refusal beneath it.
+    const code = (current as { code?: unknown }).code;
+    if (code === 'MUTATION_OUTCOME_UNKNOWN' || code === 'NATIVE_INPUT_UNCERTAIN') return undefined;
     current = (current as { cause?: unknown }).cause;
   }
   return undefined;
