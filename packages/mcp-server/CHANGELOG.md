@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The MCP SDK moves to 1.32.2 with Zod 4.6.7, patched releases. The server still talks over
-  stdio only.
+  stdio only (#598).
 
 ## [2.6.6] - 2026-12-20
 
