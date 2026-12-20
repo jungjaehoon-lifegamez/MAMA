@@ -592,6 +592,8 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
   let refusalBackoffMs = 0;
   let refusalTimer: NodeJS.Timeout | undefined;
   const refusalHolds = (): boolean => refusal !== null && Date.now() < refusal.until;
+  // Each refusal window gets a number; only a turn claimed in the current window ends it.
+  let refusalWindow = 0;
   const pauseForRefusal = async (row: MailboxRow, refused: NativeTurnRefusedError) => {
     // A turn already in flight when the pause began is refused too; it changes nothing.
     if (refusalHolds()) return;
@@ -600,6 +602,7 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
     const until =
       refused.resetsAt && refused.resetsAt > now ? refused.resetsAt : now + refusalBackoffMs;
     const first = refusal === null;
+    refusalWindow += 1;
     refusal = {
       reason: refused.reason,
       message: refused.message,
@@ -643,7 +646,7 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
 
   const deliverClaim = async (row: MailboxRow): Promise<DrainResult> => {
     const result = { delivered: 0, failed: 0, dead: 0 };
-    const claimedAt = Date.now();
+    const claimedWindow = refusalWindow;
     try {
       const host = row.kind === 'host_job' ? await delivery!.deliverHost?.(row) : 'unhandled';
       if (host === 'handled') {
@@ -807,7 +810,7 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
       mailbox!.nativeInputs.settle(row.id);
       result.delivered += 1;
       // Only a turn claimed after the pause began proves the provider answers again.
-      if (invoked && refusal !== null && claimedAt >= refusal.since) await clearRefusal();
+      if (invoked && refusal !== null && claimedWindow === refusalWindow) await clearRefusal();
       await announceSettled(row);
     } catch (error) {
       // A consumer erased a cancelled waiter while it held a delivery slot. No row remains to

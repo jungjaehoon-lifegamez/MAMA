@@ -836,19 +836,26 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
         : 'the model login is not signed in';
     // Warn once per limit window when it passes this share, before a refusal pauses delivery.
     const LIMIT_WARNING_PERCENT = 80;
-    // Window -> the delivery key of its warning; an unknown reset gets a key per warning.
-    const warnedWindows = new Map<string, string>();
+    // Window -> the delivery key of its current warning, kept across retries of that warning;
+    // an unknown reset gets a new key each time the share is crossed again.
+    const warningKeys = new Map<string, string>();
+    // Windows whose warning was sent or is in flight.
+    const warnedWindows = new Set<string>();
     stopLimitWatch = watchBackendLimits((limits) => {
       for (const window of limits.windows) {
         // One warning per window: its reset time names it, and the next window warns again.
         const windowKey = `${limits.backend}:${limits.bucket ?? ''}:${window.window}:${window.resetsAt ?? 'unknown'}`;
         if (window.usedPercent < LIMIT_WARNING_PERCENT) {
           warnedWindows.delete(windowKey);
+          warningKeys.delete(windowKey);
           continue;
         }
         if (warnedWindows.has(windowKey)) continue;
-        const deliveryKey = window.resetsAt === null ? `${windowKey}:${Date.now()}` : windowKey;
-        warnedWindows.set(windowKey, deliveryKey);
+        const deliveryKey =
+          warningKeys.get(windowKey) ??
+          (window.resetsAt === null ? `${windowKey}:${Date.now()}` : windowKey);
+        warningKeys.set(windowKey, deliveryKey);
+        warnedWindows.add(windowKey);
         const resets =
           window.resetsAt === null
             ? 'at an unreported time'
@@ -857,7 +864,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
           `MAMA: the ${limits.backend} login has used ${Math.round(window.usedPercent)}% of its ${window.window} limit; it resets ${resets}. Delivery pauses if the limit is reached.`,
           `limit-warning:${deliveryKey}`
         ).catch((error: unknown) => {
-          // Not sent: the next report over the share tries again.
+          // Not sent: the next report over the share tries again with the same key.
           warnedWindows.delete(windowKey);
           logger.error(
             `limit warning not sent: ${error instanceof Error ? error.message : String(error)}`

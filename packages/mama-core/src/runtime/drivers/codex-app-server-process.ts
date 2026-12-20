@@ -742,6 +742,8 @@ export class CodexAppServerProcess {
     }
     const session = this.resolveSessionPolicy(overrides);
     return this.enqueueSession(session.sessionKey, async () => {
+      // The thread this call ran on: a process exit clears sessions before the catch runs.
+      let turnThreadId: string | undefined;
       try {
         if (this.stopped) {
           throw new Error('Codex app-server process is stopped');
@@ -779,6 +781,7 @@ export class CodexAppServerProcess {
             this.sessions.set(session.sessionKey, state);
           }
         }
+        turnThreadId = state.threadId;
         let prompt = text;
         if (overrides.preparePrompt) {
           try {
@@ -889,8 +892,11 @@ export class CodexAppServerProcess {
         return reviewed;
       } catch (error: unknown) {
         const opened = this.sessions.get(session.sessionKey);
-        // A failed turn still read its thread: a runaway thread must reach the cap.
-        if (opened?.threadId) this.recordThreadUse(session.sessionKey, opened.threadId);
+        // A failed turn still read its thread: a runaway thread must reach the cap. A refused
+        // turn read nothing and leaves the record as it was.
+        if (turnThreadId && !(error instanceof NativeTurnRefusedError)) {
+          this.recordThreadUse(session.sessionKey, turnThreadId);
+        }
         if (opened?.unproven && error instanceof CodexTurnRejectedError) {
           // Live 2026-09-25: a first turn rejected for input length left the thread saved
           // although Codex kept no rollout for it, and every later turn failed with "no

@@ -1103,6 +1103,88 @@ describe('v7 R2: native acceptance is durable and separate from adapter completi
     expect(h.runtime.refusal()).toMatchObject({ reason: 'usage_limit' });
   });
 
+  it('does not let a probe clear a pause another probe of the same window started again', async () => {
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const accepted: string[] = [];
+    const cleared = vi.fn();
+    let calls = 0;
+    const native: NativeSessionHandle = {
+      stop: async () => {},
+      runTurn: async (content, request) => {
+        const text = (content[0] as { text: string }).text;
+        const inputId = request!.nativeInputId!;
+        request!.streamCallbacks!.onInputDispatch!({
+          backend: 'codex',
+          sessionId: 'thread',
+          inputId,
+        });
+        request!.streamCallbacks!.onAccepted!({
+          backend: 'codex',
+          sessionId: 'thread',
+          turnId: text,
+        });
+        accepted.push(text);
+        calls += 1;
+        if (calls === 1) {
+          throw new NativeTurnRefusedError('usage limit', 'usage_limit', Date.now() + 40);
+        }
+        if (calls === 3) {
+          throw new NativeTurnRefusedError('usage limit', 'usage_limit', Date.now() + 60_000);
+        }
+        await held;
+        return {
+          response: 'native answer',
+          turns: 1,
+          history: [],
+          totalUsage: { input_tokens: 1, output_tokens: 1 },
+          stopReason: 'end_turn',
+          modelRunId: null,
+          modelRunProvenance: 'backend_no_run',
+        };
+      },
+    };
+    const h = await boot(
+      {
+        maxPerTick: 1,
+        deliver: async (row, context) => {
+          await h.runtime.runNative(context.nativeInputId, [
+            { type: 'text', text: row.stimulusId },
+          ]);
+        },
+        onRefusalCleared: cleared,
+      } as never,
+      undefined,
+      native
+    );
+    h.accept();
+    await h.runtime.drainOnce();
+    expect(h.runtime.refusal()).toMatchObject({ reason: 'usage_limit' });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    for (const id of ['input-2']) {
+      h.runtime.accept({
+        id,
+        kind: 'owner_message',
+        principalId: 'owner',
+        channelKey: 'channel',
+        occurredAt: Date.now(),
+        payload: { text: id },
+      });
+    }
+    // The pause has expired: input-1 probes again and is held, then input-2 is refused anew.
+    const drain = h.runtime.drainOnce();
+    try {
+      await vi.waitFor(() => expect(accepted).toEqual(['input-1', 'input-1', 'input-2']));
+    } finally {
+      finish();
+      await drain;
+    }
+    expect(cleared).not.toHaveBeenCalled();
+    expect(h.runtime.refusal()?.until).toBeGreaterThan(Date.now() + 30_000);
+  });
+
   it('executes only a currently claimed input through the runtime-owned native session', async () => {
     let calls = 0;
     let invokedId = '';
