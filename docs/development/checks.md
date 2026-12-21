@@ -3264,3 +3264,10 @@ The implementation writes raw/index data during import only. Replay is the owner
 - Result: once the owner had set up access to the other machine, a command sent from the Mac ran `claude -p` and `codex exec -` there and each returned the random value given. remote-work.md now starts sessions from the host over SSH and takes reports back over the other direction; the waiting runner is dropped.
 - Evidence: both answers matched the value.
 - Still open: a detached start that outlives the SSH connection, and the report coming back from the wrapper, are not built.
+
+## Codex backend, 0.86.0 — 2026-12-21
+
+- Result: #600 (Codex threads end by size and idleness, a pause on a Codex refusal, latest report only), #599 and #598 merged and released as mama-os 0.86.0 / core 8.13.0 / server 2.6.7 / plugin 2.5.6; the owner runtime runs on Codex since 09:30 KST.
+- Why now: the daemon's Claude login expired at 08:00 KST and every turn failed at sign-in (93 scheduled turns parked) until the switch; Claude refusals are still not classified, so that case does not pause.
+- Evidence: release workflow green (all jobs), npm shows the four versions, tag v0.86.0; live, the 12-10 thread ended on idleness, then 17 Codex turns delivered with 0 failed and a clean daemon.log; the first report turn read back committed.
+- Still open: no owner message answered on Codex yet; the 150,000-token cap has not fired (turn totals averaged 209k, but no single call passed the cap); a pause has not been seen live.
