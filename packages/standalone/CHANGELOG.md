@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.86.0] - 2026-12-21
+
 ### Fixed
 
 - Messages are no longer given up on while the model backend is down. A record order whose turn

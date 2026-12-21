@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.6] - 2026-12-21
+
+### Changed
+
+- The MCP server is pinned to `@jungjaehoon/mama-server@2.6.7`, published with mama-core 8.13.0,
+  the core the hooks install.
+
 ## [2.5.5] - 2026-12-20
 
 ### Changed

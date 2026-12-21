@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [8.13.0] - 2026-12-21
+
 ### Fixed
 
 - minimatch moves to 11.0.10 to clear its advisories; no MAMA code calls it today. better-sqlite3 is
@@ -22,8 +24,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`Mailbox.refuseClaim`), then pauses native delivery until the provider's reset, or for a backoff from 15 minutes to an
   hour; the next turn after it is the probe. `onRefused` and `onRefusalCleared` report a pause
   and its end, and `refusal()` reads it. The Codex driver raises the error for
-  `usageLimitExceeded`, the spend and rate limits and `unauthorized` when no tool or native item
-  ran, with the exhausted window's reset time.
+  `usageLimitExceeded`, the spend and rate limits and `unauthorized` when nothing ran in the
+  turn (no host tool, native item, MCP call, child agent or steered input), with the exhausted
+  window's reset time. A refused completion review is an ordinary failure, since the first turn
+  already ran.
 
 ### Changed
 
