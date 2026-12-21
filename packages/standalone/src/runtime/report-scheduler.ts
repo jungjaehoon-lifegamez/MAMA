@@ -222,7 +222,10 @@ export function createReportScheduler(options: ReportSchedulerOptions) {
       sending = false;
     }
   };
+  // The latest tick's time: staleness is measured against the scheduler's own clock.
+  let lastTickAt: Date | undefined;
   const tick = (now = new Date()): void => {
+    lastTickAt = now;
     const { hour, day, hourKey } = localTime(now);
     const full = reportOfHour(hour) === 'full';
     const reportDue = full
@@ -311,6 +314,22 @@ export function createReportScheduler(options: ReportSchedulerOptions) {
     stop: () => {
       clearInterval(timer);
       timer = undefined;
+    },
+    /**
+     * Why a queued reminder or full report should not run now, or null. One whose hour has passed
+     * (it waited behind a backend pause) gives way to the current hour's, which the next tick
+     * queues: only the latest runs (owner, 2026-12-20). A daily page is always written.
+     */
+    staleReason: (row: Pick<MailboxRow, 'payload'>, now = lastTickAt): string | null => {
+      const { report, hourKey } = scheduledReport(row.payload);
+      // Before the first tick (a report restored at boot) nothing says the hour has passed.
+      if (report === 'daily' || now === undefined) return null;
+      const { hour, hourKey: current } = localTime(now);
+      if (hourKey === current) return null;
+      // Without a report of its own this hour, the late one is still the latest: it runs.
+      return reportOfHour(hour) !== null
+        ? `${report} report for ${hourKey} is past its hour; the report for ${current} runs instead`
+        : null;
     },
     onResult: async (
       row: Pick<MailboxRow, 'stimulusId' | 'payload' | 'occurredAt'>,

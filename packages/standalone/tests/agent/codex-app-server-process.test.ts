@@ -22,6 +22,7 @@ import { CodexAppServerProcess } from '@jungjaehoon/mama-core/runtime/drivers/co
 import {
   HostToolTerminalError,
   NativeSteeringTargetUnavailableError,
+  NativeTurnRefusedError,
   NativeTurnStoppedError,
 } from '@jungjaehoon/mama-core/runtime/drivers/types';
 import type {
@@ -344,8 +345,11 @@ rl.on('line', line => {
     send({jsonrpc:'2.0',method:'thread/tokenUsage/updated',params:{threadId:message.params.threadId,turnId:id,tokenUsage:{last:{inputTokens:3,outputTokens:2,cachedInputTokens:1},total:{inputTokens:3+8*useq,outputTokens:2+6*useq,cachedInputTokens:1+3*useq}}}});
     send({jsonrpc:'2.0',method:'thread/tokenUsage/updated',params:{threadId:message.params.threadId,turnId:id,tokenUsage:{last:{inputTokens:5,outputTokens:4,cachedInputTokens:2},total:{inputTokens:8+8*useq,outputTokens:6+6*useq,cachedInputTokens:3+3*useq}}}});
     }
-    const status=['failed','native-effects-failed','native-effects-pending'].includes(mode) ? 'failed' : mode === 'interrupted' ? 'interrupted' : 'completed';
-    const error=status==='failed'?{message:'turn boom',codexErrorInfo:null,additionalDetails:null}:null;
+    if (mode === 'mcp-usage-limit') send({jsonrpc:'2.0',method:'item/started',params:{threadId:message.params.threadId,turnId:id,item:{type:'mcpToolCall',id:'mcp-1',server:'external',tool:'write',status:'inProgress'}}});
+    if (mode === 'usage-limit' || mode === 'native-effects-usage-limit') send({jsonrpc:'2.0',method:'account/rateLimits/updated',params:{rateLimits:{limitId:null,primary:{usedPercent:100,windowDurationMins:10080,resetsAt:4102444800},secondary:{usedPercent:40,windowDurationMins:300,resetsAt:4102400000}}}});
+    const refusal=mode==='usage-limit'||mode==='native-effects-usage-limit'||mode==='mcp-usage-limit'||(mode==='review-refused'&&useq>=1)?'usageLimitExceeded':mode==='signed-out'?'unauthorized':null;
+    const status=['failed','native-effects-failed','native-effects-pending'].includes(mode)||refusal ? 'failed' : mode === 'interrupted' ? 'interrupted' : 'completed';
+    const error=status==='failed'?{message:refusal?'You have hit your usage limit.':'turn boom',codexErrorInfo:refusal,additionalDetails:null}:null;
     send({jsonrpc:'2.0',method:'turn/completed',params:{threadId:message.params.threadId,turn:fullTurn(id,status,error)}});
     send({jsonrpc:'2.0',method:'turn/completed',params:{threadId:message.params.threadId,turn:fullTurn(id,'completed')}});
     if (mode === 'exit-after-turn') setTimeout(() => process.exit(23), 5);
@@ -902,6 +906,87 @@ describe('Story: Codex app-server process', () => {
       usage: { input_tokens: 8, output_tokens: 6, cache_read_input_tokens: 3 },
     });
     await proc.stop();
+  });
+
+  it('reports a thread whose last call read more than the cap as missing', async () => {
+    const item = fixture('usage-no-total');
+    const proc = new CodexAppServerProcess({ ...item.options, threadInputTokenCap: 4 });
+    try {
+      expect(proc.getSessionPolicyStatus()).toBe('missing');
+      await proc.prompt('first');
+      // The fake server's last call of the turn read 5 input tokens.
+      expect(proc.getSessionPolicyStatus()).toBe('missing');
+      await proc.prompt('second', undefined, { resumeSession: false });
+      const starts = messages(item.capture).filter((entry) => entry.method === 'thread/start');
+      expect(starts).toHaveLength(2);
+    } finally {
+      await proc.stop();
+    }
+  });
+
+  it('keeps a thread under the cap, and one with no cap set', async () => {
+    const item = fixture('usage-no-total');
+    const capped = new CodexAppServerProcess({ ...item.options, threadInputTokenCap: 5 });
+    try {
+      await capped.prompt('first');
+      expect(capped.getSessionPolicyStatus()).toBe('compatible');
+    } finally {
+      await capped.stop();
+    }
+    // The stored size outlives the process, and a driver without a cap ignores it.
+    const uncapped = new CodexAppServerProcess(item.options);
+    try {
+      expect(uncapped.getSessionPolicyStatus()).toBe('compatible');
+    } finally {
+      await uncapped.stop();
+    }
+    const lower = new CodexAppServerProcess({ ...item.options, threadInputTokenCap: 4 });
+    try {
+      expect(lower.getSessionPolicyStatus()).toBe('missing');
+    } finally {
+      await lower.stop();
+    }
+  });
+
+  it('passes the thread cap through CodexRuntimeProcess', async () => {
+    const item = fixture('usage-no-total');
+    const runtime = new CodexRuntimeProcess({ ...item.options, threadInputTokenCap: 4 });
+    try {
+      await runtime.prompt('first', undefined, { sessionKey: 'owner:runtime' });
+      expect(runtime.getSessionPolicyStatus({ sessionKey: 'owner:runtime' })).toBe('missing');
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  it('ends a thread recorded before the cap existed once it has been idle', async () => {
+    const item = fixture();
+    const proc = new CodexAppServerProcess({ ...item.options, threadIdleMs: 30 * 60_000 });
+    try {
+      await proc.prompt('first');
+      const path = join(item.options.registryRoot!, `${fingerprintText('session-a')}.json`);
+      // The shape the live 2026-12-10 record has: no size, last used when it was created.
+      const legacy = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
+      delete legacy.lastCallInputTokens;
+      legacy.createdAt = legacy.lastUsedAt = '2026-12-10T09:35:30.459Z';
+      writeFileSync(path, `${JSON.stringify(legacy)}\n`, { mode: 0o600 });
+      expect(proc.getSessionPolicyStatus()).toBe('missing');
+    } finally {
+      await proc.stop();
+    }
+  });
+
+  it('reports a thread idle past the limit as missing', async () => {
+    const item = fixture();
+    const proc = new CodexAppServerProcess({ ...item.options, threadIdleMs: 40 });
+    try {
+      await proc.prompt('first');
+      expect(proc.getSessionPolicyStatus()).toBe('compatible');
+      await new Promise((resolve) => setTimeout(resolve, 80));
+      expect(proc.getSessionPolicyStatus()).toBe('missing');
+    } finally {
+      await proc.stop();
+    }
   });
 
   it('commits Codex cached input, cache writes and an explicit context compaction item', async () => {
@@ -3389,6 +3474,62 @@ it.each(['native-effects-failed', 'native-effects-pending'])(
     }
   }
 );
+
+describe('a turn the provider refused', () => {
+  it.each([
+    ['usage-limit', 'usage_limit', 4102444800_000],
+    ['signed-out', 'sign_in', undefined],
+  ] as const)('rejects %s with nothing run as a refusal', async (mode, reason, resetsAt) => {
+    const item = fixture(mode);
+    const proc = new CodexAppServerProcess(item.options);
+    try {
+      const failure = await proc.prompt('hi').catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(NativeTurnRefusedError);
+      expect(failure).toMatchObject({ reason, resetsAt });
+    } finally {
+      await proc.stop();
+    }
+  });
+
+  it('keeps a refused completion review as an ordinary failure, since the draft already ran', async () => {
+    const item = fixture('review-refused');
+    const proc = new CodexAppServerProcess(item.options);
+    try {
+      const failure = await proc
+        .prompt('hi', { reviewCompletion: () => 'recheck' })
+        .catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).not.toBeInstanceOf(NativeTurnRefusedError);
+      expect(messages(item.capture).filter((x) => x.method === 'turn/start')).toHaveLength(2);
+    } finally {
+      await proc.stop();
+    }
+  });
+
+  it('keeps a refusal after an external MCP tool ran as an ordinary failure', async () => {
+    const item = fixture('mcp-usage-limit');
+    const proc = new CodexAppServerProcess(item.options);
+    try {
+      const failure = await proc.prompt('hi').catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).not.toBeInstanceOf(NativeTurnRefusedError);
+    } finally {
+      await proc.stop();
+    }
+  });
+
+  it('keeps a refusal after a native item ran as an ordinary failure', async () => {
+    const item = fixture('native-effects-usage-limit');
+    const proc = new CodexAppServerProcess(item.options);
+    try {
+      const failure = await proc.prompt('hi').catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure).not.toBeInstanceOf(NativeTurnRefusedError);
+    } finally {
+      await proc.stop();
+    }
+  });
+});
 
 describe('settled Codex startup context', () => {
   it('does not retain an empty thread when startup assembly fails before dispatch', async () => {

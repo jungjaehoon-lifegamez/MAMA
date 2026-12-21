@@ -1,3 +1,4 @@
+import type { StimulusDelivery as PrincipalStimulusDelivery } from '@jungjaehoon/mama-core/runtime/runtime';
 import { createPersonalJobScheduler } from './personal-jobs.js';
 import { createSkillTurnContext } from './skills.js';
 import { homedir } from 'node:os';
@@ -172,6 +173,7 @@ export interface OwnerRuntimeOptions {
   timeout: number;
   maxTurnMs?: number;
   runTokenBudget?: number;
+  codexThreadTokenCap?: number;
   codexHome?: string;
   replayKeyFile?: string;
   /** The host's logging proxy for the Claude shell sandbox's network (W35.4). */
@@ -193,10 +195,15 @@ export interface OwnerRuntimeOptions {
   onOwnerResult?: StimulusDeliveryOptions['onOwnerResult'];
   onSourceResult?: StimulusDeliveryOptions['onSourceResult'];
   onScheduledResult?: StimulusDeliveryOptions['onScheduledResult'];
+  reportStale?: StimulusDeliveryOptions['reportStale'];
   onStimulusDelivered?: StimulusDeliveryOptions['onDelivered'];
   onStimulusFailed?: StimulusDeliveryOptions['onFailed'];
   onStimulusUncertain?: StimulusDeliveryOptions['onUncertain'];
   onStimulusDead?: StimulusDeliveryOptions['onDead'];
+  /** The provider refused a turn and native delivery paused; once per pause. */
+  onStimulusRefused?: PrincipalStimulusDelivery['onRefused'];
+  /** The first turn after a pause settled. */
+  onStimulusRefusalCleared?: PrincipalStimulusDelivery['onRefusalCleared'];
   /** Live only: closes rows parked uncertain once their remaining duty has a place. */
   closeUncertain?: StimulusDeliveryOptions['closeUncertain'];
   /** Record-order outcomes (recorded, retry, lost); the daemon logs them. */
@@ -429,6 +436,8 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
     options.ownerPrincipalId,
     {
       onUncertain: options.onStimulusUncertain,
+      onRefused: options.onStimulusRefused,
+      onRefusalCleared: options.onStimulusRefusalCleared,
       onDead: async (row, reason) => {
         if (personalNoticePayload(row)) {
           await actionSurface?.personalNotices.close(row);
@@ -819,6 +828,9 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
         ...(options.maxTurnMs === undefined ? {} : { maxTurnMs: options.maxTurnMs }),
         maxTurns: options.maxTurns,
         ...(options.runTokenBudget === undefined ? {} : { runTokenBudget: options.runTokenBudget }),
+        ...(options.codexThreadTokenCap === undefined
+          ? {}
+          : { codexThreadTokenCap: options.codexThreadTokenCap }),
         ...(options.codexHome === undefined ? {} : { codexHome: options.codexHome }),
         ...(options.codexSandbox === undefined ? {} : { codexSandbox: options.codexSandbox }),
         ...(options.mcpConfigPath === undefined ? {} : { mcpConfigPath: options.mcpConfigPath }),
@@ -1029,6 +1041,7 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
       ...(upkeep === undefined ? {} : { upkeep }),
       ...(options.onOwnerResult === undefined ? {} : { onOwnerResult: options.onOwnerResult }),
       ...(options.onSourceResult === undefined ? {} : { onSourceResult: options.onSourceResult }),
+      ...(options.reportStale === undefined ? {} : { reportStale: options.reportStale }),
       ...(options.onScheduledResult === undefined
         ? {}
         : { onScheduledResult: options.onScheduledResult }),

@@ -29,6 +29,7 @@ import {
   HostToolTerminalError,
   ModelRunnerError,
   NativeInputUncertainError,
+  NativeTurnRefusedError,
   NativeSessionUnavailableError,
   NativeTurnStoppedError,
   type NativeInputReceipt,
@@ -336,7 +337,10 @@ export async function runNativePrompt<TToolContext extends HostExecutionContext>
         if (normalizedError instanceof HostToolAbortError) {
           throw new AgentError(normalizedError.message, 'CLI_ERROR', normalizedError, false);
         }
-        if (normalizedError instanceof NativeInputUncertainError) {
+        if (
+          normalizedError instanceof NativeInputUncertainError ||
+          normalizedError instanceof NativeTurnRefusedError
+        ) {
           throw new AgentError(normalizedError.message, 'CLI_ERROR', normalizedError, false);
         }
         if (normalizedError instanceof ClaudeToolStreamProtocolError) {
@@ -514,6 +518,8 @@ export async function runNativePrompt<TToolContext extends HostExecutionContext>
           throwFinalCliError(error);
         }
 
+        // The provider refused the turn before anything in it ran: not an uncertain dispatch.
+        if (error instanceof NativeTurnRefusedError) throwFinalCliError(error);
         if (nativeReceipt || nativeDispatch) {
           throwFinalCliError(
             new NativeInputUncertainError(

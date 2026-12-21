@@ -249,6 +249,7 @@ export function createMemberSession(
       maxTurnMs: options.maxTurnMs,
       maxTurns: options.maxTurns,
       runTokenBudget: options.runTokenBudget,
+      codexThreadTokenCap: options.codexThreadTokenCap,
       codexSandbox: options.codexSandbox,
       // Members sign in with the owner's login (2026-10-09): copy the owner's managed credential.
       codexAuthSourcePath: join(

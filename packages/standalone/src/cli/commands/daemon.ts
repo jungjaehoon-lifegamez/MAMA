@@ -96,7 +96,7 @@ import {
 } from '../runtime/daemon-control.js';
 import { readUpdateJournal, updatePaths } from '../runtime/update-journal.js';
 import { limitLines, readUsage, usageLines, type UsageReport } from '../../runtime/usage-report.js';
-import { backendLimits } from '../../runtime/backend-limits.js';
+import { backendLimits, watchBackendLimits } from '../../runtime/backend-limits.js';
 import { createAccountConnect, type AccountConnect } from '../../runtime/account-connect.js';
 import { holdsOwnerRole } from '../../runtime/owner-authority.js';
 import { createAccountStore, personalAccountsDir } from '../../runtime/account-store.js';
@@ -516,6 +516,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
   let approvalGateway: DaemonGateway | null = null;
   let accountConnect: AccountConnect | null = null;
   let approvalSweeps: ReturnType<typeof scheduleApprovalSweeps> | undefined;
+  let stopLimitWatch: (() => void) | undefined;
   let approvalsRunning = 0;
   const gateways = new Map<MessengerName, DaemonGateway>();
   let reportScheduler: ReportScheduler | undefined;
@@ -627,6 +628,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
   const stopOwned = async (): Promise<void> => {
     const errors: unknown[] = [];
     approvalSweeps?.cancel();
+    stopLimitWatch?.();
     owner?.beginStop?.();
     // Quiesce every producer before awaiting any one of them. Transports and the database
     // remain available to completions that already own work.
@@ -822,6 +824,55 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
     };
     // Viewer and agent security alerts take the security route, resolved when an alert is sent
     // because the messengers start after the owner runtime.
+    // A host notice on the notifications route; the key makes a repeat a no-op.
+    const sendOwnerNotice = async (text: string, key: string): Promise<void> => {
+      const selected = gateways.get(config.delivery?.notifications ?? 'telegram');
+      if (!selected) throw new Error('Notification delivery messenger is not available');
+      // A send that may not have arrived goes out again under the same key on the next try.
+      await selected.sendToOwner(text, key, { resendUncertain: true });
+    };
+    const refusalText = (reason: 'usage_limit' | 'sign_in'): string =>
+      reason === 'usage_limit'
+        ? 'the model login reached its usage limit'
+        : 'the model login is not signed in';
+    // Warn once per limit window when it passes this share, before a refusal pauses delivery.
+    const LIMIT_WARNING_PERCENT = 80;
+    // Window -> the delivery key of its current warning, kept across retries of that warning;
+    // an unknown reset gets a new key each time the share is crossed again.
+    const warningKeys = new Map<string, string>();
+    // Windows whose warning was sent or is in flight.
+    const warnedWindows = new Set<string>();
+    stopLimitWatch = watchBackendLimits((limits) => {
+      for (const window of limits.windows) {
+        // One warning per window: its reset time names it, and the next window warns again.
+        const windowKey = `${limits.backend}:${limits.bucket ?? ''}:${window.window}:${window.resetsAt ?? 'unknown'}`;
+        if (window.usedPercent < LIMIT_WARNING_PERCENT) {
+          warnedWindows.delete(windowKey);
+          warningKeys.delete(windowKey);
+          continue;
+        }
+        if (warnedWindows.has(windowKey)) continue;
+        const deliveryKey =
+          warningKeys.get(windowKey) ??
+          (window.resetsAt === null ? `${windowKey}:${Date.now()}` : windowKey);
+        warningKeys.set(windowKey, deliveryKey);
+        warnedWindows.add(windowKey);
+        const resets =
+          window.resetsAt === null
+            ? 'at an unreported time'
+            : localNow(window.resetsAt, timeZone.get());
+        void sendOwnerNotice(
+          `MAMA: the ${limits.backend} login has used ${Math.round(window.usedPercent)}% of its ${window.window} limit; it resets ${resets}. Delivery pauses if the limit is reached.`,
+          `limit-warning:${deliveryKey}`
+        ).catch((error: unknown) => {
+          // Not sent: the next report over the share tries again with the same key.
+          warnedWindows.delete(windowKey);
+          logger.error(
+            `limit warning not sent: ${error instanceof Error ? error.message : String(error)}`
+          );
+        });
+      }
+    });
     const sendSecurityAlert = async (text: string, key: string): Promise<void> => {
       const selected = gateways.get(config.delivery?.security_alerts ?? 'telegram');
       if (!selected) throw new Error('Security alert delivery messenger is not available');
@@ -1009,6 +1060,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
       timeout: config.agent.timeout,
       maxTurnMs: config.agent.max_turn_ms,
       runTokenBudget: config.agent.run_token_budget,
+      codexThreadTokenCap: config.agent.codex_thread_token_cap,
       ...(config.agent.codex_home === undefined ? {} : { codexHome: config.agent.codex_home }),
       codexSandbox: config.agent.codex_sandbox ?? 'workspace-write',
       ...(config.agent.backend === 'claude' ? { mcpConfigPath: paths.mcpConfigPath } : {}),
@@ -1105,11 +1157,29 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
                 throw new Error('Report scheduler is not available for a scheduled result');
               await reportScheduler.onResult(row, result);
             },
+            // The scheduler starts after the owner runtime; a report queued before it runs as queued.
+            reportStale: (row) => reportScheduler?.staleReason(row) ?? null,
           }),
       onStimulusDead: (row, reason) =>
         logger.error(
           `stimulus parked dead kind=${row.kind ?? 'unknown'} mailbox_id=${row.id} reason=${stimulusFailureReason(reason)}`
         ),
+      onStimulusRefused: async (_row, refusal) => {
+        logger.error(
+          `native delivery paused reason=${refusal.reason} until=${new Date(refusal.until).toISOString()}`
+        );
+        await sendOwnerNotice(
+          `MAMA paused: ${refusalText(refusal.reason)}. Messages and source changes are kept and delivered from ${localNow(refusal.until, timeZone.get())}.`,
+          `refusal:${refusal.since}`
+        );
+      },
+      onStimulusRefusalCleared: async (refusal) => {
+        logger.info(`native delivery resumed after reason=${refusal.reason}`);
+        await sendOwnerNotice(
+          `MAMA resumed after the pause that began ${localNow(refusal.since, timeZone.get())} (${refusalText(refusal.reason)}).`,
+          `refusal-cleared:${refusal.since}`
+        );
+      },
       onLessonSearchFailed: (reason) => logger.error(`lesson recall failed reason=${reason}`),
       onStimulusSkipped: async (row, reason) => {
         logger.info(
@@ -1521,9 +1591,11 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
           Boolean(
             owner!.database.adapter
               .prepare(
-                `SELECT 1 FROM mailbox_inputs m LEFT JOIN native_input_deliveries n ON n.input_id = m.id WHERE m.principal_id = ? AND m.kind = 'scheduled' AND m.channel_key = 'schedule' AND m.status IN ('pending', 'claimed') AND (n.state IS NULL OR n.state != 'uncertain' OR (json_extract(m.payload_json, '$.report') = ? AND json_extract(m.payload_json, '$.hourKey') = ? AND EXISTS (SELECT 1 FROM native_turn_results r WHERE r.receipt_json = n.receipt_json AND r.principal_id = m.principal_id))) LIMIT 1`
+                `SELECT 1 FROM mailbox_inputs m LEFT JOIN native_input_deliveries n ON n.input_id = m.id WHERE m.principal_id = ? AND m.kind = 'scheduled' AND m.channel_key = 'schedule' AND m.status IN ('pending', 'claimed') AND (n.state IS NULL OR n.state != 'uncertain' OR (json_extract(m.payload_json, '$.report') = ? AND json_extract(m.payload_json, '$.hourKey') = ? AND EXISTS (SELECT 1 FROM native_turn_results r WHERE r.receipt_json = n.receipt_json AND r.principal_id = m.principal_id))) AND NOT (? != 'daily' AND m.status = 'pending' AND json_extract(m.payload_json, '$.report') IN ('full', 'reminder') AND json_extract(m.payload_json, '$.hourKey') != ?) LIMIT 1`
               )
-              .get(OWNER_PRINCIPAL_ID, report, hourKey)
+              // A waiting reminder or full report of an earlier hour does not hold this hour's
+              // back: delivery skips the stale one, so the latest is queued alongside it.
+              .get(OWNER_PRINCIPAL_ID, report, hourKey, report, hourKey)
           ),
         sendToOwner: (text, key, sendOptions) =>
           gateways.get(reportRoute)!.sendToOwner(text, key, sendOptions),

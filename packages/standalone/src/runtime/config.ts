@@ -27,6 +27,11 @@ export interface W1AgentConfig {
   /** The longest one turn may run in all, in ms. */
   max_turn_ms: number;
   run_token_budget: number;
+  /**
+   * A Codex thread whose last model call read more input tokens than this starts over with a
+   * new thread; 0 turns the cap off. Default 150,000 (owner, 2026-12-20).
+   */
+  codex_thread_token_cap: number;
   codex_home?: string;
   codex_cwd?: string;
   codex_sandbox?: RuntimeSandbox;
@@ -162,6 +167,7 @@ const AGENT_KEYS = [
   'timeout',
   'max_turn_ms',
   'run_token_budget',
+  'codex_thread_token_cap',
   'codex_home',
   'codex_cwd',
   'codex_sandbox',
@@ -363,6 +369,10 @@ function parseAgent(value: unknown, home: string, state: ParseState): W1AgentCon
     // (owner, 2026-10-03: the longest owner turn so far took 645 s).
     max_turn_ms: integer(raw.max_turn_ms ?? 3_600_000, 'agent.max_turn_ms', 1),
     run_token_budget: integer(raw.run_token_budget ?? 0, 'agent.run_token_budget'),
+    codex_thread_token_cap: integer(
+      raw.codex_thread_token_cap ?? 150_000,
+      'agent.codex_thread_token_cap'
+    ),
     ...(codexHome === undefined ? {} : { codex_home: configPath(codexHome, home) }),
     ...(codexCwd === undefined ? {} : { codex_cwd: configPath(codexCwd, home) }),
     ...(sandbox === undefined ? {} : { codex_sandbox: sandbox as RuntimeSandbox }),

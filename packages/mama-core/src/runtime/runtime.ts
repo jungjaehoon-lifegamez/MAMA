@@ -1,5 +1,10 @@
 import type { ContentBlock, PromptCallbacks } from './drivers/types.js';
-import { NativeSteeringTargetUnavailableError } from './drivers/types.js';
+import {
+  NativeSteeringTargetUnavailableError,
+  type NativeTurnRefusal,
+  type NativeTurnRefusedError,
+  turnRefusal,
+} from './drivers/types.js';
 import type { NativeTurnResult } from './native-turn.js';
 /**
  * Runtime — the one subject that opens and owns the action surface.
@@ -200,6 +205,10 @@ export interface StimulusDelivery {
   /** Reuse recorded results only. Never submit the input to a model again. */
   reconcile?(row: MailboxRow): Promise<'settled' | 'unresolved'>;
   onUncertain?(row: MailboxRow, reason: string): void | Promise<void>;
+  /** The provider refused a turn; native delivery is paused until `refusal.until`. Once a pause. */
+  onRefused?(row: MailboxRow, refusal: RuntimeRefusal): void | Promise<void>;
+  /** The first native turn after a pause settled. */
+  onRefusalCleared?(refusal: RuntimeRefusal): void | Promise<void>;
   /** Consumer ports may still be opening; keep accepted inputs without spending attempts. */
   ready?(): boolean;
   /**
@@ -306,6 +315,14 @@ export interface StartRuntimeOptions {
   nativeSession?: NativeSessionHandle;
 }
 
+export interface RuntimeRefusal {
+  reason: NativeTurnRefusal;
+  message: string;
+  /** Epoch ms when native delivery is tried again. */
+  until: number;
+  since: number;
+}
+
 export interface RuntimeHandle {
   /** Internal host port: only a currently claimed input may invoke the native session. */
   runNative<TRequest extends object>(
@@ -341,6 +358,8 @@ export interface RuntimeHandle {
    * died mid-flight is owed again rather than lost.
    */
   drainOnce(): Promise<{ delivered: number; failed: number; dead: number }>;
+  /** The provider refusal native delivery is paused for, or null. */
+  refusal(): RuntimeRefusal | null;
   /**
    * The principal a presented credential names, or `undefined` for nobody.
    *
@@ -567,6 +586,56 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
     }
   };
 
+  // A refused turn pauses native delivery: until the provider's reset when it named one, else
+  // for a backoff that doubles from 15 minutes to an hour. The next turn after it is the probe.
+  let refusal: RuntimeRefusal | null = null;
+  let refusalBackoffMs = 0;
+  let refusalTimer: NodeJS.Timeout | undefined;
+  const refusalHolds = (): boolean => refusal !== null && Date.now() < refusal.until;
+  // Each refusal window gets a number; only a turn claimed in the current window ends it.
+  let refusalWindow = 0;
+  const pauseForRefusal = async (row: MailboxRow, refused: NativeTurnRefusedError) => {
+    // A turn already in flight when the pause began is refused too; it changes nothing.
+    if (refusalHolds()) return;
+    const now = Date.now();
+    refusalBackoffMs = Math.min(Math.max(refusalBackoffMs * 2, 15 * 60_000), 60 * 60_000);
+    const until =
+      refused.resetsAt && refused.resetsAt > now ? refused.resetsAt : now + refusalBackoffMs;
+    const first = refusal === null;
+    refusalWindow += 1;
+    refusal = {
+      reason: refused.reason,
+      message: refused.message,
+      until,
+      since: refusal?.since ?? now,
+    };
+    console.warn(
+      `[Runtime] native delivery paused: provider refused the turn reason=${refused.reason} until=${new Date(until).toISOString()}`
+    );
+    clearTimeout(refusalTimer);
+    refusalTimer = setTimeout(scheduleDrain, Math.max(until - Date.now(), 0) + 1_000);
+    refusalTimer.unref?.();
+    if (!first) return;
+    try {
+      await delivery?.onRefused?.(row, refusal);
+    } catch (error) {
+      console.error('[Runtime] onRefused failed', error);
+    }
+  };
+  const clearRefusal = async (): Promise<void> => {
+    if (refusal === null) return;
+    const cleared = refusal;
+    refusal = null;
+    refusalBackoffMs = 0;
+    clearTimeout(refusalTimer);
+    console.info(`[Runtime] native delivery resumed after a ${cleared.reason} pause`);
+    try {
+      await delivery?.onRefusalCleared?.(cleared);
+    } catch (error) {
+      console.error('[Runtime] onRefusalCleared failed', error);
+    }
+  };
+
   const announceSettled = async (row: MailboxRow): Promise<void> => {
     try {
       await delivery?.onSettled?.(row);
@@ -575,7 +644,7 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
     }
   };
 
-  const deliverClaim = async (row: MailboxRow): Promise<DrainResult> => {
+  const deliverClaim = async (row: MailboxRow, claimedWindow: number): Promise<DrainResult> => {
     const result = { delivered: 0, failed: 0, dead: 0 };
     try {
       const host = row.kind === 'host_job' ? await delivery!.deliverHost?.(row) : 'unhandled';
@@ -739,6 +808,8 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
       }
       mailbox!.nativeInputs.settle(row.id);
       result.delivered += 1;
+      // Only a turn claimed after the pause began proves the provider answers again.
+      if (invoked && refusal !== null && claimedWindow === refusalWindow) await clearRefusal();
       await announceSettled(row);
     } catch (error) {
       // A consumer erased a cancelled waiter while it held a delivery slot. No row remains to
@@ -748,6 +819,14 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
         return result;
       }
       const reason = error instanceof Error ? error.message : String(error);
+      const refused = turnRefusal(error);
+      if (refused) {
+        // Nothing in the turn ran: the input goes back unspent and unmarked.
+        mailbox!.refuseClaim(row.id);
+        result.failed += 1;
+        await pauseForRefusal(row, refused);
+        return result;
+      }
       const native = mailbox!.nativeInputs.get(row.id);
       if (native && native.state !== 'prepared') {
         await markUncertain(row, reason);
@@ -776,7 +855,7 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
     return result;
   };
 
-  const nativeReady = () => delivery?.ready?.() !== false;
+  const nativeReady = () => !refusalHolds() && delivery?.ready?.() !== false;
   const hostReady = () => delivery?.hostReady?.() ?? nativeReady();
   const drainOnce = async (): Promise<DrainResult> => {
     const result = { delivered: 0, failed: 0, dead: 0 };
@@ -864,8 +943,10 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
               })
             : null);
         if (!row) break;
+        // The refusal window the row was claimed in, before a pause can start in between.
+        const claimedWindow = refusalWindow;
         const completion = Promise.resolve()
-          .then(() => deliverClaim(row))
+          .then(() => deliverClaim(row, claimedWindow))
           .finally(() => {
             activeDeliveries.delete(row.id);
             scheduleDrain();
@@ -911,6 +992,7 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
   const beginStop = () => {
     if (stopped) return;
     stopped = true;
+    clearTimeout(refusalTimer);
     if (timer) clearInterval(timer);
     nativeStop = Promise.resolve().then(() => options.nativeSession?.stop());
     void nativeStop.catch(() => {}); // stop() owns and reports this failure.
@@ -946,6 +1028,7 @@ export async function startRuntime(options: StartRuntimeOptions): Promise<Runtim
         : { inputId: String(rowId), state: 'accepted' };
     },
     drainOnce,
+    refusal: () => refusal,
     ...(options.nativeSession
       ? {
           nativeSession: {

@@ -18,6 +18,8 @@ import { createInterface, type Interface as ReadlineInterface } from 'node:readl
 import {
   HostToolTerminalError,
   NativeInputUncertainError,
+  NativeTurnRefusedError,
+  type NativeTurnRefusal,
   NativeTurnStoppedError,
   NativeSteeringTargetUnavailableError,
   isHostToolTerminalCode,
@@ -38,7 +40,11 @@ import {
   buildMAMACodexAppServerConfig,
   type CodexAppServerLaunchConfig,
 } from './codex-home.js';
-import { CodexThreadRegistry, fingerprintText } from './codex-thread-registry.js';
+import {
+  CodexThreadRegistry,
+  fingerprintText,
+  type CodexThreadRecord,
+} from './codex-thread-registry.js';
 
 export interface CodexAppServerProcessOptions {
   /**
@@ -96,6 +102,15 @@ export interface CodexAppServerProcessOptions {
   /** The login's usage limit, each time the app-server reports it (`account/rateLimits/updated`). */
   onBackendLimits?: BackendLimitsListener;
   /**
+   * A thread whose last model call read more input tokens than this is reported `missing`, so
+   * the host opens a new one with its full policy. A resumed thread is re-read whole by every
+   * call: on 2026-12-11 one stayed near 250,000 tokens a call until the login's usage limit
+   * refused its compaction. Omitted or 0: no cap.
+   */
+  threadInputTokenCap?: number;
+  /** A thread not used for this long is reported `missing`. Omitted or 0: never by idleness. */
+  threadIdleMs?: number;
+  /**
    * Host factory for a CHILD-SCOPED authority. A child outlives the parent turn, so it
    * must never inherit the parent's snapshot bridge (whose envelope expires with the
    * parent wall). Called once per announced child; the child's tool calls are queued
@@ -113,7 +128,11 @@ export interface CodexAppServerProcessOptions {
 }
 
 import type { SubagentBridge, SubagentBridgeRequest } from '../subagent-bridge.js';
-import { codexBackendLimits, type BackendLimitsListener } from '../backend-limits.js';
+import {
+  codexBackendLimits,
+  type BackendLimits,
+  type BackendLimitsListener,
+} from '../backend-limits.js';
 import { CODEX_APP_PREFIX } from '../native-effect-observer.js';
 export type { SubagentBridge, SubagentBridgeRequest } from '../subagent-bridge.js';
 
@@ -235,6 +254,12 @@ interface PendingTurn {
   onToolComplete?: PromptCallbacks['onToolComplete'];
   onSubagentStart?: PromptCallbacks['onSubagentStart'];
   nativeItems: Map<string, { name: string; completed: boolean }>;
+  /** Another input was steered into this turn; a refusal would lose it, so it is not one. */
+  steered?: boolean;
+  /** The turn started a child agent, whose work the parent's maps do not show. */
+  delegated?: boolean;
+  /** The turn called an MCP tool, including servers the native observation list leaves out. */
+  calledMcp?: boolean;
   resolve: (result: PromptResult) => void;
   reject: (error: Error) => void;
 }
@@ -465,6 +490,16 @@ function nullableNumberField(record: JsonObject, name: string, context: string):
   }
 }
 
+/** Codex's `codexErrorInfo` values that mean the provider refused the account's turn. */
+const CODEX_REFUSALS: Readonly<Record<string, NativeTurnRefusal>> = {
+  usageLimitExceeded: 'usage_limit',
+  rateLimitExceeded: 'usage_limit',
+  apiKeySpendLimitExceeded: 'usage_limit',
+  projectSpendLimitExceeded: 'usage_limit',
+  organizationSpendLimitExceeded: 'usage_limit',
+  unauthorized: 'sign_in',
+};
+
 function validateTurn(value: unknown, context: string): JsonObject {
   const turn = object(value);
   if (!turn) {
@@ -637,6 +672,8 @@ export class CodexAppServerProcess {
     allowLoginShell?: boolean;
     onSubagentEvent?: (event: SubagentEvent) => void;
     onBackendLimits?: BackendLimitsListener;
+    threadInputTokenCap?: number;
+    threadIdleMs?: number;
     createSubagentBridge?: (info: SubagentBridgeRequest) => Promise<SubagentBridge | null>;
     subagentGraceMs?: number;
     subagentTtlMs?: number;
@@ -660,6 +697,10 @@ export class CodexAppServerProcess {
    */
   private readonly finishedSubagents = new Set<string>();
   private readonly threadContexts = new Map<string, ThreadContext>();
+  /** Input tokens of each thread's latest model call, by thread id. */
+  private readonly lastCallInputTokens = new Map<string, number>();
+  /** The login's limit as last reported, for a refusal's reset time. */
+  private latestLimits: BackendLimits | undefined;
   private sessions = new Map<string, SessionState>();
   private sessionQueues = new Map<string, Promise<void>>();
   private connectionQueue: Promise<void> = Promise.resolve();
@@ -703,6 +744,8 @@ export class CodexAppServerProcess {
     }
     const session = this.resolveSessionPolicy(overrides);
     return this.enqueueSession(session.sessionKey, async () => {
+      // The thread this call ran on: a process exit clears sessions before the catch runs.
+      let turnThreadId: string | undefined;
       try {
         if (this.stopped) {
           throw new Error('Codex app-server process is stopped');
@@ -792,6 +835,12 @@ export class CodexAppServerProcess {
           turnText,
           {
             ...callbacks,
+            // Once the input is dispatched a turn reads the thread; a failure before that
+            // leaves the stored record alone.
+            onInputDispatch: (receipt) => {
+              callbacks?.onInputDispatch?.(receipt);
+              turnThreadId = state.threadId;
+            },
             // A candidate may be replaced. Publish only the accepted answer.
             onDelta: review ? undefined : callbacks?.onDelta,
             onAccepted: (receipt) => {
@@ -808,6 +857,7 @@ export class CodexAppServerProcess {
         state.bootstrapPending = false;
         state.startupPending = false;
         state.unproven = false;
+        this.recordThreadUse(session.sessionKey, state.threadId);
         const maxMs = this.options.requestMaxMs ?? 0;
         const inTime = maxMs <= 0 || Date.now() - run.started < maxMs;
         const followUp =
@@ -826,7 +876,7 @@ export class CodexAppServerProcess {
         // Keep the original durable receipt and tool bridge. No second mailbox
         // input, new lane, recursive review, or replay of the original request.
         console.log('[prompt] internal completion review');
-        return await this.startTurn(
+        const reviewed = await this.startTurn(
           run,
           state.threadId,
           followUp,
@@ -841,9 +891,19 @@ export class CodexAppServerProcess {
           overrides.runTokenBudget,
           undefined,
           session.restrictedReadRoots
-        );
+        ).catch((error: unknown) => {
+          // The first turn already ran: a refused review is not a turn where nothing ran.
+          throw error instanceof NativeTurnRefusedError ? new Error(error.message) : error;
+        });
+        this.recordThreadUse(session.sessionKey, state.threadId);
+        return reviewed;
       } catch (error: unknown) {
         const opened = this.sessions.get(session.sessionKey);
+        // A failed turn still read its thread: a runaway thread must reach the cap. A refused
+        // turn read nothing and leaves the record as it was.
+        if (turnThreadId && !(error instanceof NativeTurnRefusedError)) {
+          this.recordThreadUse(session.sessionKey, turnThreadId);
+        }
         if (opened?.unproven && error instanceof CodexTurnRejectedError) {
           // Live 2026-09-25: a first turn rejected for input length left the thread saved
           // although Codex kept no rollout for it, and every later turn failed with "no
@@ -894,6 +954,7 @@ export class CodexAppServerProcess {
     // The core journals this input only after the exact target is known active,
     // but before the RPC can write anything to the native transport.
     beforeSend?.();
+    active.steered = true;
     let response: unknown;
     try {
       response = await this.request(
@@ -943,11 +1004,58 @@ export class CodexAppServerProcess {
     if (!record) {
       return 'missing';
     }
+    const spent = this.threadSpent(record);
+    if (spent) {
+      console.log(`[CodexAppServer] thread ${record.threadId} ends: ${spent}`);
+      return 'missing';
+    }
     const launch = buildCodexAppServerLaunchConfig(
       this.options.mcpConfigPath,
       this.options.processEnv ?? process.env
     );
     return this.registryPolicyMatches(record, session, launch) ? 'compatible' : 'mismatch';
+  }
+
+  /** When the login's exhausted window resets, as last reported, or undefined. */
+  private limitResetAt(): number | undefined {
+    const resets = (this.latestLimits?.windows ?? [])
+      .filter((window) => window.usedPercent >= 100 && window.resetsAt !== null)
+      .map((window) => window.resetsAt as number);
+    return resets.length > 0 ? Math.max(...resets) : undefined;
+  }
+
+  /** Why a stored thread should not be resumed, or null when it may be. */
+  private threadSpent(record: CodexThreadRecord): string | null {
+    // Ending the thread would stop a child agent still working in it.
+    if ([...this.subagents.values()].some((child) => child.sessionKey === record.sessionKey)) {
+      return null;
+    }
+    const cap = this.options.threadInputTokenCap ?? 0;
+    if (cap > 0 && (record.lastCallInputTokens ?? 0) > cap) {
+      return `its last call read ${record.lastCallInputTokens} input tokens, over the cap of ${cap}`;
+    }
+    const idleMs = this.options.threadIdleMs ?? 0;
+    const idleFor = Date.now() - Date.parse(record.lastUsedAt);
+    if (idleMs > 0 && idleFor > idleMs) {
+      return `idle for ${Math.round(idleFor / 60_000)} min`;
+    }
+    return null;
+  }
+
+  /** Store when the thread was last used and how much its last call read. */
+  private recordThreadUse(sessionKey: string, threadId: string): void {
+    const record = this.registry.load(sessionKey);
+    if (!record || record.threadId !== threadId) return;
+    const lastCallInputTokens = this.lastCallInputTokens.get(threadId);
+    this.registry.save({
+      sessionKey: record.sessionKey,
+      threadId: record.threadId,
+      model: record.model,
+      cwd: record.cwd,
+      systemPromptFingerprint: record.systemPromptFingerprint,
+      mcpConfigFingerprint: record.mcpConfigFingerprint,
+      ...(lastCallInputTokens === undefined ? {} : { lastCallInputTokens }),
+    });
   }
 
   async stop(): Promise<void> {
@@ -1757,7 +1865,10 @@ export class CodexAppServerProcess {
     if (method === 'account/rateLimits/updated') {
       // The login's limit, not a thread's: it carries no threadId.
       const limits = codexBackendLimits(params, Date.now());
-      if (limits) this.options.onBackendLimits?.(limits);
+      if (limits) {
+        this.latestLimits = limits;
+        this.options.onBackendLimits?.(limits);
+      }
       return;
     }
     const data = object(params);
@@ -1831,6 +1942,7 @@ export class CodexAppServerProcess {
         this.refreshTurnIdleTimeout(turn);
         return;
       }
+      if (item?.type === 'mcpToolCall') turn.calledMcp = true;
       if (nativeItemName(item) === null) {
         return;
       }
@@ -1873,6 +1985,9 @@ export class CodexAppServerProcess {
       const tokenUsage = object(data.tokenUsage);
       const last = object(tokenUsage?.last);
       const total = object(tokenUsage?.total);
+      if (typeof last?.inputTokens === 'number') {
+        this.lastCallInputTokens.set(data.threadId, last.inputTokens);
+      }
       this.refreshTurnIdleTimeout(turn);
       const fields = [
         ['input_tokens', 'inputTokens'],
@@ -1933,10 +2048,30 @@ export class CodexAppServerProcess {
       return;
     }
     if (status === 'failed') {
-      this.failTurn(
-        turn.threadId,
-        new Error(this.redact(errorMessage(completed.error, 'Codex app-server turn failed')))
-      );
+      const message = this.redact(errorMessage(completed.error, 'Codex app-server turn failed'));
+      const info = object(completed.error)?.codexErrorInfo;
+      const refusal = typeof info === 'string' ? CODEX_REFUSALS[info] : undefined;
+      // A refusal counts only when nothing in the turn ran; otherwise its effects are unknown.
+      const sessionKey = this.threadContexts.get(turn.threadId)?.sessionKey;
+      const delegated =
+        turn.delegated === true ||
+        (sessionKey !== undefined &&
+          [...this.subagents.values()].some((child) => child.sessionKey === sessionKey));
+      if (
+        refusal &&
+        !turn.steered &&
+        !delegated &&
+        !turn.calledMcp &&
+        turn.nativeItems.size === 0 &&
+        turn.toolCallResults.size === 0
+      ) {
+        this.failTurn(
+          turn.threadId,
+          new NativeTurnRefusedError(message, refusal, this.limitResetAt())
+        );
+        return;
+      }
+      this.failTurn(turn.threadId, new Error(message));
       return;
     }
     if (status === 'interrupted') {
@@ -2073,6 +2208,8 @@ export class CodexAppServerProcess {
           return false;
         }
         if (item.kind === 'started') {
+          const parentTurn = this.turns.get(threadId);
+          if (parentTurn) parentTurn.delegated = true;
           this.registerSubagent(threadId, item);
         } else if (item.kind === 'completed') {
           this.observeParentSideCompletion(threadId, item);
@@ -2153,6 +2290,7 @@ export class CodexAppServerProcess {
     for (const [threadId, context] of this.threadContexts) {
       if (context.sessionKey === sessionKey && threadId !== currentThreadId) {
         this.threadContexts.delete(threadId);
+        this.lastCallInputTokens.delete(threadId);
       }
     }
   }
@@ -2433,6 +2571,7 @@ export class CodexAppServerProcess {
     const threadId = this.sessions.get(sessionKey)?.threadId;
     if (threadId) {
       this.threadContexts.delete(threadId);
+      this.lastCallInputTokens.delete(threadId);
     }
     for (const agentThreadId of [...this.subagents.keys()]) {
       const child = this.subagents.get(agentThreadId);
@@ -2902,6 +3041,9 @@ export class CodexAppServerProcess {
     }
     if (error instanceof NativeTurnStoppedError) {
       return new NativeTurnStoppedError(this.redact(error.message));
+    }
+    if (error instanceof NativeTurnRefusedError) {
+      return new NativeTurnRefusedError(this.redact(error.message), error.reason, error.resetsAt);
     }
     return error instanceof Error
       ? new Error(this.redact(error.message))

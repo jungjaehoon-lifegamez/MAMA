@@ -303,6 +303,7 @@ function config(home: string): W1Config {
       max_turns: 20,
       timeout: 1_000,
       run_token_budget: 100,
+      codex_thread_token_cap: 150_000,
     },
     jev: { keyFile: join(home, 'replay-key'), vocabFile: join(home, 'vocab.json') },
     database: { path: join(home, 'memory.db') },

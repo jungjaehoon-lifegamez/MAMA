@@ -56,7 +56,7 @@ export interface SessionPoolConfig {
 
 // Defaults a caller that states nothing gets. The product reads its own
 // config and passes the numbers; a pool does not open a config file.
-const DEFAULT_SESSION_TIMEOUT_MS = 1_800_000;
+export const DEFAULT_SESSION_TIMEOUT_MS = 1_800_000;
 const DEFAULT_MAX_SESSIONS = 100;
 const DEFAULT_CLEANUP_INTERVAL_MS = 300_000;
 

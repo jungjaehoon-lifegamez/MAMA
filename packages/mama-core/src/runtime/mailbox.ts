@@ -720,6 +720,18 @@ export class Mailbox {
     });
   }
 
+  /**
+   * The provider refused this claim's turn before anything ran: drop its dispatch record and
+   * return it pending without spending a retry, in one write, so a crash between the two
+   * cannot leave a claimed row without a record that lease replay would spend.
+   */
+  refuseClaim(id: number): void {
+    this.db.transaction(() => {
+      this.nativeInputs.refused(id);
+      this.deferClaim(id);
+    });
+  }
+
   /** Return an unexecuted host claim without spending a retry (for example, at shutdown). */
   deferClaim(id: number): void {
     this.db

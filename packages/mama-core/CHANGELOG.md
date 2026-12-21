@@ -14,6 +14,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   writes from other readers. Transformers.js stays on 3.8.1, so stored embeddings and search are
   unchanged (#598).
 
+### Added
+
+- A turn the provider refused before anything in it ran (`NativeTurnRefusedError`, found
+  through `turnRefusal`) is no longer an uncertain delivery. The runtime returns the input
+  without spending an attempt and drops its dispatch record in the same write
+  (`Mailbox.refuseClaim`), then pauses native delivery until the provider's reset, or for a backoff from 15 minutes to an
+  hour; the next turn after it is the probe. `onRefused` and `onRefusalCleared` report a pause
+  and its end, and `refusal()` reads it. The Codex driver raises the error for
+  `usageLimitExceeded`, the spend and rate limits and `unauthorized` when no tool or native item
+  ran, with the exhausted window's reset time.
+
+### Changed
+
+- A Codex thread can end by size and by idleness (`threadInputTokenCap`, `threadIdleMs`). The
+  thread registry keeps when a thread was last used and how much its last call read, and
+  `getSessionPolicyStatus` reports a spent thread as `missing`, so the host opens a new one.
+  `DEFAULT_SESSION_TIMEOUT_MS` is exported.
+
 ## [8.12.0] - 2026-12-20
 
 ### Added

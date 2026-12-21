@@ -9,7 +9,10 @@ import { createDispatcher } from '../../src/api/dispatch.js';
 import { beginModelRun, listModelRunNativeInputs } from '../../src/runtime/model-run-store.js';
 import { Mailbox } from '../../src/runtime/mailbox.js';
 import { NativeInputJournal } from '../../src/runtime/native-input-journal.js';
-import { NativeSteeringTargetUnavailableError } from '../../src/runtime/drivers/types.js';
+import {
+  NativeSteeringTargetUnavailableError,
+  NativeTurnRefusedError,
+} from '../../src/runtime/drivers/types.js';
 import {
   startRuntime,
   type StimulusDelivery,
@@ -892,6 +895,294 @@ describe('v7 R2: native acceptance is durable and separate from adapter completi
       await stopping;
     }
     expect(h.read()?.nativeDelivery?.state).toBe('settled');
+  });
+
+  it('returns a refused turn unspent, pauses native delivery and resumes after the reset', async () => {
+    let calls = 0;
+    const resetsAt = Date.now() + 60_000;
+    const refused: string[] = [];
+    let cleared = 0;
+    const native: NativeSessionHandle = {
+      stop: async () => {},
+      runTurn: async (_content, request) => {
+        calls++;
+        const inputId = request!.nativeInputId!;
+        request!.streamCallbacks!.onInputDispatch!({
+          backend: 'codex',
+          sessionId: 'thread',
+          inputId,
+        });
+        request!.streamCallbacks!.onAccepted!({
+          backend: 'codex',
+          sessionId: 'thread',
+          turnId: `turn-${calls}`,
+        });
+        if (calls === 1) {
+          // As native-prompt wraps it: the refusal is the cause of the thrown error.
+          throw Object.assign(new Error('CLI error: usage limit'), {
+            cause: new NativeTurnRefusedError('usage limit', 'usage_limit', resetsAt),
+          });
+        }
+        return {
+          response: 'native answer',
+          turns: 1,
+          history: [],
+          totalUsage: { input_tokens: 1, output_tokens: 1 },
+          stopReason: 'end_turn',
+          modelRunId: null,
+          modelRunProvenance: 'backend_no_run',
+        };
+      },
+    };
+    const onUncertain = vi.fn();
+    const h = await boot(
+      {
+        deliver: async (_row, context) => {
+          await h.runtime.runNative(context.nativeInputId, [{ type: 'text', text: 'request' }]);
+        },
+        onUncertain,
+        onRefused: (_row, refusal) => {
+          refused.push(refusal.reason);
+        },
+        onRefusalCleared: () => {
+          cleared++;
+        },
+      },
+      undefined,
+      native
+    );
+    h.accept();
+    await h.runtime.drainOnce();
+    expect(calls).toBe(1);
+    expect(refused).toEqual(['usage_limit']);
+    expect(onUncertain).not.toHaveBeenCalled();
+    const after = h.read();
+    expect(after?.status).toBe('pending');
+    expect(after?.attempts).toBe(0);
+    expect(after?.nativeDelivery ?? null).toBeNull();
+    // Paused: nothing is claimed before the reset.
+    await h.runtime.drainOnce();
+    expect(calls).toBe(1);
+    expect(h.runtime.refusal()).toMatchObject({ reason: 'usage_limit', until: resetsAt });
+    // The reset passes; the same input runs once and the pause ends.
+    const now = vi.spyOn(Date, 'now').mockReturnValue(resetsAt + 1);
+    try {
+      await h.runtime.drainOnce();
+    } finally {
+      now.mockRestore();
+    }
+    expect(calls).toBe(2);
+    expect(h.read()?.status).toBe('acked');
+    expect(cleared).toBe(1);
+    expect(h.runtime.refusal()).toBeNull();
+  });
+
+  it('keeps the first pause when a turn already in flight is refused too', async () => {
+    let calls = 0;
+    const resetsAt = Date.now() + 60_000;
+    const refused: number[] = [];
+    const native: NativeSessionHandle = {
+      stop: async () => {},
+      runTurn: async (_content, request) => {
+        calls++;
+        const inputId = request!.nativeInputId!;
+        request!.streamCallbacks!.onInputDispatch!({
+          backend: 'codex',
+          sessionId: 'thread',
+          inputId,
+        });
+        throw new NativeTurnRefusedError(
+          'usage limit',
+          'usage_limit',
+          calls === 1 ? resetsAt : undefined
+        );
+      },
+    };
+    const h = await boot(
+      {
+        deliver: async (_row, context) => {
+          await h.runtime.runNative(context.nativeInputId, [{ type: 'text', text: 'request' }]);
+        },
+        onRefused: (_row, refusal) => {
+          refused.push(refusal.until);
+        },
+        maxPendingInputs: 2,
+      } as never,
+      undefined,
+      native
+    );
+    h.accept();
+    h.runtime.accept({
+      id: 'input-2',
+      kind: 'owner_message',
+      principalId: 'owner',
+      channelKey: 'channel',
+      occurredAt: Date.now(),
+      payload: { text: 'second' },
+    });
+    await h.runtime.drainOnce();
+    expect(refused).toEqual([resetsAt]);
+    expect(h.runtime.refusal()?.until).toBe(resetsAt);
+    expect(h.runtime.mailbox!.readInput('input-2', 'owner')?.status).toBe('pending');
+  });
+
+  it('does not let a turn that began before the pause clear it', async () => {
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const accepted: string[] = [];
+    const refused: string[] = [];
+    const cleared = vi.fn();
+    const native: NativeSessionHandle = {
+      stop: async () => {},
+      runTurn: async (content, request) => {
+        const text = (content[0] as { text: string }).text;
+        const inputId = request!.nativeInputId!;
+        request!.streamCallbacks!.onInputDispatch!({
+          backend: 'codex',
+          sessionId: 'thread',
+          inputId,
+        });
+        request!.streamCallbacks!.onAccepted!({
+          backend: 'codex',
+          sessionId: 'thread',
+          turnId: text,
+        });
+        accepted.push(text);
+        if (text === 'input-2') {
+          throw new NativeTurnRefusedError('usage limit', 'usage_limit', Date.now() + 60_000);
+        }
+        await held;
+        return {
+          response: 'native answer',
+          turns: 1,
+          history: [],
+          totalUsage: { input_tokens: 1, output_tokens: 1 },
+          stopReason: 'end_turn',
+          modelRunId: null,
+          modelRunProvenance: 'backend_no_run',
+        };
+      },
+    };
+    const h = await boot(
+      {
+        maxPerTick: 1,
+        deliver: async (row, context) => {
+          await h.runtime.runNative(context.nativeInputId, [
+            { type: 'text', text: row.stimulusId },
+          ]);
+        },
+        onRefused: (row) => {
+          refused.push(row.stimulusId);
+        },
+        onRefusalCleared: cleared,
+      } as never,
+      undefined,
+      native
+    );
+    h.accept();
+    const firstDrain = h.runtime.drainOnce();
+    try {
+      await vi.waitFor(() => expect(accepted).toEqual(['input-1']));
+      h.runtime.accept({
+        id: 'input-2',
+        kind: 'owner_message',
+        principalId: 'owner',
+        channelKey: 'channel',
+        occurredAt: Date.now(),
+        payload: { text: 'second' },
+      });
+      await vi.waitFor(() => expect(refused).toEqual(['input-2']));
+    } finally {
+      finish();
+      await firstDrain;
+    }
+    await vi.waitFor(() => expect(h.read()?.status).toBe('acked'));
+    expect(cleared).not.toHaveBeenCalled();
+    expect(h.runtime.refusal()).toMatchObject({ reason: 'usage_limit' });
+  });
+
+  it('does not let a probe clear a pause another probe of the same window started again', async () => {
+    let finish!: () => void;
+    const held = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const accepted: string[] = [];
+    const cleared = vi.fn();
+    let calls = 0;
+    const native: NativeSessionHandle = {
+      stop: async () => {},
+      runTurn: async (content, request) => {
+        const text = (content[0] as { text: string }).text;
+        const inputId = request!.nativeInputId!;
+        request!.streamCallbacks!.onInputDispatch!({
+          backend: 'codex',
+          sessionId: 'thread',
+          inputId,
+        });
+        request!.streamCallbacks!.onAccepted!({
+          backend: 'codex',
+          sessionId: 'thread',
+          turnId: text,
+        });
+        accepted.push(text);
+        calls += 1;
+        if (calls === 1) {
+          throw new NativeTurnRefusedError('usage limit', 'usage_limit', Date.now() + 40);
+        }
+        if (calls === 3) {
+          throw new NativeTurnRefusedError('usage limit', 'usage_limit', Date.now() + 60_000);
+        }
+        await held;
+        return {
+          response: 'native answer',
+          turns: 1,
+          history: [],
+          totalUsage: { input_tokens: 1, output_tokens: 1 },
+          stopReason: 'end_turn',
+          modelRunId: null,
+          modelRunProvenance: 'backend_no_run',
+        };
+      },
+    };
+    const h = await boot(
+      {
+        maxPerTick: 1,
+        deliver: async (row, context) => {
+          await h.runtime.runNative(context.nativeInputId, [
+            { type: 'text', text: row.stimulusId },
+          ]);
+        },
+        onRefusalCleared: cleared,
+      } as never,
+      undefined,
+      native
+    );
+    h.accept();
+    await h.runtime.drainOnce();
+    expect(h.runtime.refusal()).toMatchObject({ reason: 'usage_limit' });
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    for (const id of ['input-2']) {
+      h.runtime.accept({
+        id,
+        kind: 'owner_message',
+        principalId: 'owner',
+        channelKey: 'channel',
+        occurredAt: Date.now(),
+        payload: { text: id },
+      });
+    }
+    // The pause has expired: input-1 probes again and is held, then input-2 is refused anew.
+    const drain = h.runtime.drainOnce();
+    try {
+      await vi.waitFor(() => expect(accepted).toEqual(['input-1', 'input-1', 'input-2']));
+    } finally {
+      finish();
+      await drain;
+    }
+    expect(cleared).not.toHaveBeenCalled();
+    expect(h.runtime.refusal()?.until).toBeGreaterThan(Date.now() + 30_000);
   });
 
   it('executes only a currently claimed input through the runtime-owned native session', async () => {

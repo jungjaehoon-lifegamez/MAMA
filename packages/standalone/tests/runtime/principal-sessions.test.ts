@@ -86,6 +86,22 @@ it('reports a parked row of a principal it no longer serves', async () => {
   expect(reported).toEqual(['uncertain fixture-gone interrupted', 'dead fixture-gone not served']);
 });
 
+it('forwards a provider refusal and its end once, for the whole login', async () => {
+  const reported: string[] = [];
+  const sessions = createPrincipalSessions('owner', {
+    onRefused: (row, refusal) => {
+      reported.push(`refused ${row.principalId} ${refusal.reason}`);
+    },
+    onRefusalCleared: (refusal) => {
+      reported.push(`cleared ${refusal.reason}`);
+    },
+  });
+  const refusal = { reason: 'usage_limit' as const, message: 'limit', until: 2, since: 1 };
+  await sessions.delivery.onRefused!({ principalId: 'owner' } as never, refusal);
+  await sessions.delivery.onRefusalCleared!(refusal);
+  expect(reported).toEqual(['refused owner usage_limit', 'cleared usage_limit']);
+});
+
 it('holds queued turns until settlement and lets the host job take the next slot', async () => {
   const chain = createSerialTurnChain();
   const events: string[] = [];

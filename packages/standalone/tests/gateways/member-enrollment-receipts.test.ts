@@ -278,6 +278,7 @@ describe('enrollment host receipts remain in the requesting DM and the common re
           max_turns: 5,
           timeout: 1000,
           run_token_budget: 0,
+          codex_thread_token_cap: 150_000,
         },
         database: { path: join(home, 'state.db') },
         logging: { level: 'info', file: join(home, 'daemon.log') },

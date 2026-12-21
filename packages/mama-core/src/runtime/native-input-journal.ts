@@ -398,6 +398,18 @@ export class NativeInputJournal {
     });
   }
 
+  /**
+   * The provider refused this dispatch before anything ran (`NativeTurnRefusedError`). The record
+   * goes, so the next delivery prepares a new invocation identity and dispatches it fresh.
+   */
+  refused(inputId: number): void {
+    this.db
+      .prepare(
+        "DELETE FROM native_input_deliveries WHERE input_id=? AND state IN ('prepared','dispatching','accepted')"
+      )
+      .run(inputId);
+  }
+
   uncertain(inputId: number, error: string): void {
     this.db
       .prepare(

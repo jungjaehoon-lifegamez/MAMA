@@ -91,6 +91,23 @@ function setup() {
 const written = { written: () => true };
 
 describe('KST report scheduler', () => {
+  it('calls a reminder or full report stale once its hour has passed, never a daily page', () => {
+    const ctx = setup();
+    ctx.scheduler.tick(new Date('2026-12-20T08:00:30Z')); // 17:00 KST reminder
+    const row = ctx.result();
+    expect(ctx.scheduler.staleReason(row, new Date('2026-12-20T08:59:00Z'))).toBeNull();
+    expect(ctx.scheduler.staleReason(row, new Date('2026-12-20T12:10:00Z'))).toMatch(
+      /2026-12-20:17.*past its hour/
+    );
+    // 22:10 KST has no report of its own (reminders end at 21), so the late one still runs.
+    expect(ctx.scheduler.staleReason(row, new Date('2026-12-20T13:10:00Z'))).toBeNull();
+    const daily = {
+      ...row,
+      payload: { report: 'daily', hourKey: '2026-12-19:23', day: '2026-12-19' },
+    };
+    expect(ctx.scheduler.staleReason(daily, new Date('2026-12-20T12:10:00Z'))).toBeNull();
+  });
+
   it('uses the configured local hour and observes a timezone change without restart', () => {
     const ctx = setup();
     ctx.options.config.full_report_hours = [9, 18];
