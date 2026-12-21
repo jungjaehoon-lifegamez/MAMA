@@ -4,9 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## mama-os [0.86.0] / core [8.13.0] / server [2.6.7] / plugin [2.5.6] - 2026-12-21
 
-MAMA keeps working through a model login's usage limit, and Codex threads stay small. When the
-login reaches its limit or is signed out, delivery pauses with inputs kept unspent, and the owner
-is told once when it pauses and once when it resumes. Each Codex session starts a new thread
+MAMA keeps working through a Codex login's usage limit, and Codex threads stay small. When the
+Codex login reaches its limit or is signed out, delivery pauses with inputs kept unspent, and the
+owner is told once when it pauses and once when it resumes; Claude refusals are not recognised
+yet. Each Codex session starts a new thread
 after 30 idle minutes or when a call reads more than 150,000 tokens. Each package changelog lists
 every change.
 
@@ -18,7 +19,7 @@ every change.
 
 ### Added
 
-- A pause on a provider refusal, with owner notices and a warning at 80% of a limit window (#600).
+- A pause on a Codex refusal, with owner notices and a warning at 80% of a limit window (#600).
 - A reminder or full report whose hour has passed is skipped for the current one (#600).
 
 ### Changed
