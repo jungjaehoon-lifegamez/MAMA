@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## mama-os [0.86.0] / core [8.13.0] / server [2.6.7] / plugin [2.5.6] - 2026-12-21
+
+MAMA keeps working through a model login's usage limit, and Codex threads stay small. When the
+login reaches its limit or is signed out, delivery pauses with inputs kept unspent, and the owner
+is told once when it pauses and once when it resumes. Each Codex session starts a new thread
+after 30 idle minutes or when a call reads more than 150,000 tokens. Each package changelog lists
+every change.
+
+### Upgrading
+
+- An install on 0.85.x updates with `mama update`, or `/update` in Telegram.
+- `agent.codex_thread_token_cap` sets the Codex thread cap (default 150,000; 0 turns it off).
+- The Claude Code plugin moves to 2.5.6 with the MCP server 2.6.7 on mama-core 8.13.0.
+
+### Added
+
+- A pause on a provider refusal, with owner notices and a warning at 80% of a limit window (#600).
+- A reminder or full report whose hour has passed is skipped for the current one (#600).
+
+### Changed
+
+- Codex threads end by size and by idleness (#600).
+
+### Fixed
+
+- A record order whose turn failed before the model answered no longer uses an attempt (#599).
+- Vulnerable production dependencies are patched; tar moves to 8.0.5 (#598).
+
 ## mama-os [0.85.0] / core [8.12.0] / server [2.6.6] / plugin [2.5.5] - 2026-12-20
 
 The owner agent answers work questions faster and shows its progress while it works. Work lists
