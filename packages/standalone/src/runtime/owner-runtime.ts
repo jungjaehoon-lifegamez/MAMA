@@ -16,11 +16,8 @@ import {
 import { createMemberSession, memberRoomsRoot, roomDirectory } from './member-session.js';
 import { ownerDataReadPaths, ownerNativeDataReadPaths } from './backend-security.js';
 import { memberPaths, validateMemberRoot, setAsideMemberPaths } from './member-paths.js';
-import {
-  memberRoomSessionKey,
-  memberSessionKey,
-  resolvePrincipalAccess,
-} from './principal-access.js';
+import { resolvePrincipalAccess } from './principal-access.js';
+import { conversationKey, OWNER_PROBE_SESSION_KEY } from './conversation-key.js';
 import {
   beginModelRun,
   commitModelRun,
@@ -72,11 +69,7 @@ import type { SandboxNetworkProxy } from '../cli/runtime/claude-caller-config.js
 import { guidanceInSearchOrder } from './guidance.js';
 export { guidanceInSearchOrder } from './guidance.js';
 import { holdsOwnerRole, ownerRuleIds, RULE_KINDS } from './owner-authority.js';
-import {
-  createNativeSession,
-  OWNER_RUNTIME_SESSION_KEY,
-  type NativeSession,
-} from './native-session.js';
+import { createNativeSession, type NativeSession } from './native-session.js';
 import type { ActionDispatcher } from '@jungjaehoon/mama-core/api/dispatch';
 import type { Mailbox } from '@jungjaehoon/mama-core/runtime/mailbox';
 import type { TimeZoneSetting } from './timezone.js';
@@ -114,8 +107,6 @@ import { deletePersonalSourceData } from './personal-source-runtime.js';
 import { createApprovalRuntime, type ApprovalRuntime } from './approval-runtime.js';
 import type { Proposal } from './approval-store.js';
 
-/** The session a backend probe runs in; never a conversation's. */
-export const OWNER_PROBE_SESSION_KEY = 'owner:probe';
 const BACKEND_PROBE_PROMPT =
   'This is a setup check of the model connection, not a request. Reply with the single word OK and use no tools.';
 
@@ -409,14 +400,6 @@ export function countInputsNotDone(
       scope.channel ?? null
     ) as { count: number };
   return row.count;
-}
-
-/** The session key a conversation's turns run under. */
-function conversationKey(target: ConversationTarget): string {
-  if (target.kind === 'common') return OWNER_RUNTIME_SESSION_KEY;
-  return target.room === undefined
-    ? memberSessionKey(target.principalId)
-    : memberRoomSessionKey(target.principalId, target.room);
 }
 
 /** Assemble the one owner database, catalog, native session and mailbox runtime. */
@@ -1085,14 +1068,14 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
     };
     for (const member of activeMembers)
       if (!surface.memberRecords.isBlocked(member.principalId)) prepareMember(member.principalId);
-    const executionAccess = (principalId: string, sessionKey?: string) =>
+    const executionAccess = (principalId: string, room?: string) =>
       principalId === options.ownerPrincipalId
         ? access
         : resolvePrincipalAccess(principalId, {
             adapter: database.adapter,
             ownerAccess: access,
             agentId: `member-agent:${principalId}`,
-            sessionKey,
+            room,
             commonChannelId: options.commonChannelId,
           });
     // A proposal's outcome joins the record it came from: the common record, or that person's
@@ -1118,8 +1101,7 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
     const approvals = createApprovalRuntime({
       store: surface.approvalStore,
       dispatch: surface.dispatch,
-      accessFor: (principalId) =>
-        principalId === null ? access : executionAccess(principalId, memberSessionKey(principalId)),
+      accessFor: (principalId) => (principalId === null ? access : executionAccess(principalId)),
       deciderFor: (_chatId, userId) => {
         const person = principals.resolveByExternal('telegram', 'private', userId);
         return person?.kind === 'member' && person.status === 'active' ? person.principalId : null;
@@ -1148,7 +1130,7 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
           ...context,
           access: executionAccess(
             context.access.principalId,
-            members.get(context.access.principalId)?.activeSessionKey()
+            members.get(context.access.principalId)?.activeRoom()
           ),
         };
         const caller = context.session?.nativeCaller;
@@ -1483,7 +1465,7 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
           id,
           {
             saveOwnerMessage: (input) => {
-              executionAccess(id, session.native.sessionKey);
+              executionAccess(id, room);
               return session.chat.saveOwnerMessage(input);
             },
             saveReply: (input) => session.chat.saveReply(input),
@@ -1563,7 +1545,7 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
             const rooms = memberRoomsRoot(memberPaths(memberRoot, principalId).runtimeRoot);
             for (const channel of options.roomChannels ?? [])
               if (existsSync(join(rooms, roomDirectory(channel))))
-                await sessions.native.resetSession!(memberRoomSessionKey(principalId, channel));
+                await sessions.native.resetSession!(conversationKey({ ...target, room: channel }));
           }
           return 'started_over';
         });

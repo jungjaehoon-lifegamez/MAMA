@@ -39,8 +39,6 @@ export function personalNoticePayload(row: MailboxRow): PersonalNoticePayload | 
     throw new Error('Invalid personal notice input');
   return value as unknown as PersonalNoticePayload;
 }
-export const personalNoticeSessionKey = (row: MailboxRow) =>
-  `member:${row.principalId}:notice:${row.stimulusId}`;
 
 /** Personal close receipts follow the job close pattern and are exported/erased by P9. */
 export function createPersonalNoticeStore(adapter: DatabaseInstance) {

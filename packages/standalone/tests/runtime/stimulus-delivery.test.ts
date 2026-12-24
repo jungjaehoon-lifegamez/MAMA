@@ -13,7 +13,6 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
-import { MEMBER_VOICE } from '../../src/runtime/turn-orders.js';
 import {
   createStimulusDelivery,
   createStimulusIntake,
@@ -93,15 +92,19 @@ async function boot(
 
 describe('one stimulus intake and delivery', () => {
   it('labels a member room in the configured common channel apart from other groups', async () => {
-    const header = async (sessionKey: string) => {
+    const header = async (room?: string) => {
       let prompt = '';
       const delivery = createDelivery({
         commonChannelId: '-100',
-        member: { principalId: 'member-a', sessionKey, voice: MEMBER_VOICE },
+        target: {
+          kind: 'member',
+          principalId: 'member-a',
+          ...(room === undefined ? {} : { room }),
+        },
       });
       await delivery.deliver(
         {
-          id: `room-${sessionKey}`,
+          id: `room-${room}`,
           kind: 'owner_message',
           principalId: 'member-a',
           channelKey: 'synthetic-channel',
@@ -114,7 +117,7 @@ describe('one stimulus intake and delivery', () => {
           createdAt: 1,
         } as never,
         {
-          nativeInputId: `room-${sessionKey}`,
+          nativeInputId: `room-${room}`,
           resultForReceipt: () => null,
           run: async (content: Array<{ text?: string }>, request?: NativeInvocationOptions) => {
             content =
@@ -133,15 +136,9 @@ describe('one stimulus intake and delivery', () => {
       );
       return prompt.split('\n').find((line) => line.startsWith('[member_message]'));
     };
-    expect(await header('member:member-a:room:telegram:-100')).toMatch(
-      /^\[member_message\] telegram common channel · /
-    );
-    expect(await header('member:member-a:room:telegram:-101')).toMatch(
-      /^\[member_message\] telegram group · /
-    );
-    expect(await header('member:member-a:runtime')).toMatch(
-      /^\[member_message\] telegram private DM · /
-    );
+    expect(await header('-100')).toMatch(/^\[member_message\] telegram common channel . /);
+    expect(await header('-101')).toMatch(/^\[member_message\] telegram group . /);
+    expect(await header()).toMatch(/^\[member_message\] telegram private DM . /);
   });
 
   it('renders owner attachment paths, names, sizes and errors from the intake payload', async () => {

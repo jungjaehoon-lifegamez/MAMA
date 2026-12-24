@@ -34,28 +34,13 @@ export interface PrincipalAccessOptions {
   adapter: DatabaseInstance;
   ownerAccess: JudgmentAccess;
   agentId: string;
-  sessionKey?: string;
+  /** The group a room conversation runs in; absent for the person's own DM. */
+  room?: string;
   /** The common channel; only a room there reads and changes owner policy. */
   commonChannelId?: string;
 }
 
-/** A member's own conversation: their DM with MAMA. */
-export function memberSessionKey(principalId: string): string {
-  return `member:${principalId}:runtime`;
-}
-
-export function memberRoomSessionKey(principalId: string, channel: string): string {
-  return `member:${principalId}:room:telegram:${channel}`;
-}
-
-export function memberRoomChannel(principalId: string, key?: string): string | undefined {
-  const prefix = `member:${principalId}:room:telegram:`;
-  return key?.startsWith(prefix) && key.length > prefix.length
-    ? key.slice(prefix.length)
-    : undefined;
-}
-
-/** Set only by the host's session-key resolver, never by action input. */
+/** Set only by the host for a room's conversation, never by action input. */
 export function roomChannel(access: JudgmentAccess): string | undefined {
   return (access as JudgmentAccess & { roomChannel?: string }).roomChannel;
 }
@@ -89,7 +74,7 @@ export function resolvePrincipalAccess(
   if (identities.length !== 1)
     throw new Error(`member ${principalId} requires exactly one Telegram private identity`);
   const dmId = identities[0]!.external_id;
-  const room = memberRoomChannel(principalId, options.sessionKey);
+  const { room } = options;
   const repository = createPrincipalRepository(adapter);
   const ownerRole = holdsOwnerRole(repository, principalId);
   // Unscoped owner work binds its defaults; partition write authority does not make a default.

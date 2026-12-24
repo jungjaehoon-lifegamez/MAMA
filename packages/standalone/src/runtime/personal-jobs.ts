@@ -34,8 +34,6 @@ export interface PersonalJob {
 export interface StoredPersonalJob extends PersonalJob {
   recordId: string;
 }
-export const personalJobSessionKey = (principalId: string, jobId: string) =>
-  `member:${principalId}:job:${jobId}`;
 export const personalJobOccurrenceId = (jobId: string, at: number) => `job:${jobId}:${at}`;
 export function personalJobPayload(
   row: MailboxRow

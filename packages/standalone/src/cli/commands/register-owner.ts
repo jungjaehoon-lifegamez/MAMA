@@ -4,6 +4,10 @@ import { dirname, join } from 'node:path';
 import { createPrincipalRepository, moveRecordsUserScope } from '@jungjaehoon/mama-core';
 import { CodexThreadRegistry } from '@jungjaehoon/mama-core/runtime/drivers/codex-thread-registry';
 import { loadConfig, defaultConfigPath } from '../../runtime/config.js';
+import {
+  OWNER_REPLAY_SESSION_KEY,
+  OWNER_RUNTIME_SESSION_KEY,
+} from '../../runtime/conversation-key.js';
 import { openCoreDatabase } from '../../runtime/core-db.js';
 import { clearMemberSmokeState } from '../../api/member-smoke-state.js';
 import { OwnerMessageLedger } from '../../gateways/telegram-message-ledger.js';
@@ -198,7 +202,7 @@ export async function registerOwnerHolding(
         const threadRoot = join(root, 'codex-runtime', 'threads');
         if (firstOwner && existsSync(threadRoot)) {
           const threads = new CodexThreadRegistry({ rootDir: threadRoot });
-          for (const key of ['owner:runtime', 'owner:replay']) {
+          for (const key of [OWNER_RUNTIME_SESSION_KEY, OWNER_REPLAY_SESSION_KEY]) {
             if (threads.load(key)) {
               threads.remove(key);
               result.threadsCleared++;

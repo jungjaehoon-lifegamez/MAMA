@@ -22,6 +22,10 @@ import Database from 'better-sqlite3';
 import * as yaml from 'js-yaml';
 import * as tar from 'tar';
 import type { W1Config } from '../../runtime/config.js';
+import {
+  OWNER_REPLAY_SESSION_KEY,
+  OWNER_RUNTIME_SESSION_KEY,
+} from '../../runtime/conversation-key.js';
 import { pathsFor } from '../commands/daemon.js';
 import {
   ROOT_DIRS,
@@ -754,7 +758,7 @@ export function clearOwnerThreads(root: string): number {
   if (!existsSync(threadRoot)) return 0;
   const registry = new CodexThreadRegistry({ rootDir: threadRoot });
   let cleared = 0;
-  for (const key of ['owner:runtime', 'owner:replay']) {
+  for (const key of [OWNER_RUNTIME_SESSION_KEY, OWNER_REPLAY_SESSION_KEY]) {
     if (registry.load(key)) {
       registry.remove(key);
       cleared += 1;

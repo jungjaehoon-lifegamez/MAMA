@@ -17,7 +17,6 @@ import {
   createStimulusDelivery,
   type ScheduledInput,
 } from '../../src/runtime/stimulus-delivery.js';
-import { MEMBER_VOICE } from '../../src/runtime/turn-orders.js';
 
 const at = (iso: string) => Date.parse(iso);
 const START = at('2026-01-01T00:05:00Z');
@@ -94,7 +93,7 @@ describe('personal job scheduling and final settlement', () => {
     createStimulusDelivery({
       backend: 'codex',
       timeZone: createTimeZoneSetting('UTC'),
-      member: { principalId: person, sessionKey: 'fixture-person-session', voice: MEMBER_VOICE },
+      target: { kind: 'member', principalId: person },
       personalJobs: store,
       readResult: () =>
         response === null
@@ -235,7 +234,7 @@ describe('personal job scheduling and final settlement', () => {
       backend: 'codex',
       timeZone: createTimeZoneSetting('UTC'),
       personalJobs: store,
-      member: { principalId: person, sessionKey: 'fixture-session', voice: MEMBER_VOICE },
+      target: { kind: 'member', principalId: person },
       turnChain: async (task) => {
         await busy;
         return task();

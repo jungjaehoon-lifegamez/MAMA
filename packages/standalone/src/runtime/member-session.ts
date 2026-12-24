@@ -25,13 +25,8 @@ import {
   MEMBER_SYSTEM_PROMPT,
   MEMBER_ROOM_SYSTEM_PROMPT,
 } from './member-system-prompt.js';
-import { MEMBER_VOICE } from './turn-orders.js';
-import {
-  resolvePrincipalAccess,
-  memberSessionKey,
-  memberRoomSessionKey,
-  memberRoomChannel,
-} from './principal-access.js';
+import { resolvePrincipalAccess } from './principal-access.js';
+import { conversationKey, sessionRun } from './conversation-key.js';
 import { readSessionStartInput } from './session-start-context.js';
 import { readableSourcesLine } from './owner-system-prompt.js';
 import { storedSourceFamilies } from '../connectors/framework/stored-index-read.js';
@@ -49,7 +44,7 @@ interface MemberSession {
   access: () => JudgmentAccess;
   initialAccess: JudgmentAccess;
   roomSession: (channel: string) => MemberSession;
-  activeSessionKey: () => string;
+  activeRoom: () => string | undefined;
   activeSessionFacts: () => import('@jungjaehoon/mama-core').ActionContext['session'];
   activePaths: () => ReturnType<typeof ensureMemberPaths>;
   activeDeniedReadPaths: () => readonly string[];
@@ -97,14 +92,14 @@ export function createMemberSession(
       }
     : ports.options;
   const agentId = `member-agent:${principalId}`;
-  const sessionKey =
-    room === undefined ? memberSessionKey(principalId) : memberRoomSessionKey(principalId, room);
+  const target = { kind: 'member' as const, principalId, ...(room === undefined ? {} : { room }) };
+  const sessionKey = conversationKey(target);
   const access = (): JudgmentAccess =>
     resolvePrincipalAccess(principalId, {
       adapter: database.adapter,
       ownerAccess: surface.ownerAccess,
       agentId,
-      sessionKey,
+      room,
       commonChannelId: options.commonChannelId,
     });
   const initialAccess = access(); // Unknown/inactive ids fail before creating their paths.
@@ -259,6 +254,10 @@ export function createMemberSession(
       modelRun: runtimeModelRun({ ...options, agentId }, database.adapter),
     });
   let current = create();
+  const roomOf = (key: string): string | undefined => {
+    const { target: owner } = sessionRun(key);
+    return owner.kind === 'member' ? owner.room : undefined;
+  };
   const native: NativeSession = {
     get backend() {
       return activeRoom?.native.backend ?? current.backend;
@@ -273,19 +272,19 @@ export function createMemberSession(
       if (room === undefined && key === sessionKey)
         for (const session of rooms.values())
           await session.native.resetSession(session.native.sessionKey);
-      const channel = memberRoomChannel(principalId, key);
+      const channel = roomOf(key);
       await (
         room === undefined && channel !== undefined ? roomSession(channel).native : current
       ).resetSession(key);
     },
     steer: (content, target, key) => {
-      const channel = memberRoomChannel(principalId, key);
+      const channel = roomOf(key);
       return (
         room === undefined && channel !== undefined ? roomSession(channel).native : current
       ).steer(content, target, key);
     },
     interrupt: (key) => {
-      const channel = memberRoomChannel(principalId, key);
+      const channel = roomOf(key);
       if (room === undefined && channel !== undefined) {
         // A room that has not opened in this process runs no turn.
         return rooms.has(channel)
@@ -303,7 +302,7 @@ export function createMemberSession(
       }
     },
     runTurn: async (content, request) => {
-      const channel = memberRoomChannel(principalId, request?.sessionKey);
+      const channel = request?.sessionKey === undefined ? undefined : roomOf(request.sessionKey);
       if (room === undefined && channel !== undefined) {
         activeRoom = roomSession(channel);
         try {
@@ -342,9 +341,7 @@ export function createMemberSession(
         current = create();
       }
       const key = request?.sessionKey ?? sessionKey;
-      const stateless =
-        key.startsWith(`member:${principalId}:job:`) ||
-        key.startsWith(`member:${principalId}:notice:`);
+      const stateless = sessionRun(key).run !== 'conversation';
       if (stateless) await current.resetSession(key); // Includes an orphan context left by a process crash.
       try {
         activeRequest = request;
@@ -397,7 +394,7 @@ export function createMemberSession(
     backend: options.backend,
     timeZone: options.timeZone,
     turnChain: ports.turnChain,
-    member: { principalId, sessionKey, voice: MEMBER_VOICE },
+    target,
     ...(room === undefined
       ? {}
       : {
@@ -582,7 +579,7 @@ export function createMemberSession(
     access,
     initialAccess,
     roomSession,
-    activeSessionKey: () => activeRoom?.native.sessionKey ?? sessionKey,
+    activeRoom: () => activeRoom?.activeRoom() ?? room,
     activePaths: () => activeRoom?.activePaths() ?? paths,
     activeDeniedReadPaths: () => activeRoom?.activeDeniedReadPaths() ?? denyPaths(),
     activeSessionFacts: () =>

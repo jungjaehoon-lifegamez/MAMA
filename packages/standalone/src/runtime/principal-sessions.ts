@@ -6,7 +6,7 @@ import {
 import { runWithProgress, type ProgressText } from './telegram-progress.js';
 import type { NativeSessionRequest, NativeSession } from './native-session.js';
 import type { ReplayClockDelivery } from './stimulus-delivery.js';
-import { memberSessionKey } from './principal-access.js';
+import { OWNER_RUNTIME_SESSION_KEY, sessionRun } from './conversation-key.js';
 
 interface SessionEntry {
   native: NativeSessionHandle & Partial<Pick<NativeSession, 'callAction'>>;
@@ -146,16 +146,8 @@ export function createPrincipalSessions(
     return entry;
   };
   const forKey = (key: string) => {
-    if (key === 'owner:runtime' || key === 'owner:replay') return get(ownerPrincipalId);
-    for (const [id, entry] of entries)
-      if (
-        key === memberSessionKey(id) ||
-        key.startsWith(`member:${id}:job:`) ||
-        key.startsWith(`member:${id}:notice:`) ||
-        key.startsWith(`member:${id}:room:telegram:`)
-      )
-        return entry;
-    throw new Error(`Principal session key is not served: ${key}`);
+    const { target } = sessionRun(key);
+    return get(target.kind === 'common' ? ownerPrincipalId : target.principalId);
   };
   const native: NativeSessionHandle = {
     runTurn: (content, request) => {
@@ -171,7 +163,7 @@ export function createPrincipalSessions(
         onCommonProgress &&
         principalId === ownerPrincipalId &&
         turn.source === 'owner_message' &&
-        turn.sessionKey === 'owner:runtime' &&
+        turn.sessionKey === OWNER_RUNTIME_SESSION_KEY &&
         turn.replaySourceEndMs === undefined &&
         ref &&
         /^telegram:-[1-9]\d*:\d+$/.test(ref) &&

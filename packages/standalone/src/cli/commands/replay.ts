@@ -15,7 +15,7 @@ import { buildWindowQueue, trelloCardsFromEvents } from '../../replay/window-que
 import {
   OWNER_REPLAY_SESSION_KEY,
   OWNER_RUNTIME_SESSION_KEY,
-} from '../../runtime/stimulus-delivery.js';
+} from '../../runtime/conversation-key.js';
 
 export interface ReplayCommandOptions {
   daemon?: Omit<DaemonBootOptions, 'mode' | 'replay'>;

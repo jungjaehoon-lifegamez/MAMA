@@ -3,11 +3,9 @@ import { join } from 'node:path';
 import { mkdirSync, realpathSync, readFileSync, writeFileSync } from 'node:fs';
 import { createPrincipalRepository, type ActionResult } from '@jungjaehoon/mama-core';
 import { fixture, roots } from '../helpers/member-runtime.js';
+import { conversationKey } from '../../src/runtime/conversation-key.js';
 import { memberRoomClaudeTmpDir } from '../../src/runtime/member-paths.js';
-import {
-  memberRoomSessionKey,
-  resolvePrincipalAccess,
-} from '../../src/runtime/principal-access.js';
+import { resolvePrincipalAccess } from '../../src/runtime/principal-access.js';
 
 const partition = { kind: 'project' as const, id: 'fixture-room-partition' };
 function data(result: ActionResult): Record<string, unknown> {
@@ -71,7 +69,7 @@ it.each(['codex', 'claude'] as const)(
     );
     expect(f.drivers.get(f.member)!.deniedReadPaths).toContain(join(f.root, f.member, 'workspace'));
     expect(f.drivers.get(f.member)!.deniedReadPaths).toContain(join(f.root, f.member, 'downloads'));
-    const key = memberRoomSessionKey(f.member, '-100');
+    const key = conversationKey({ kind: 'member', principalId: f.member, room: '-100' });
     expect(f.pool.peekSession(key).sessionId).toBeDefined();
     const roomTemp = memberRoomClaudeTmpDir(f.member, '-100');
     mkdirSync(roomTemp, { recursive: true });

@@ -1,6 +1,5 @@
 import {
   personalJobPayload,
-  personalJobSessionKey,
   personalJobOccurrenceId,
   type PersonalJobStore,
 } from './personal-jobs.js';
@@ -8,11 +7,11 @@ import { PersonalTurnFinalFailure } from './personal-turns.js';
 import { latestCronOccurrence } from './personal-job-cron.js';
 import {
   personalNoticePayload,
-  personalNoticeSessionKey,
   type NoticeRef,
   type PersonalNoticeStore,
 } from './personal-notices.js';
 import { createSerialTurnChain } from './principal-sessions.js';
+import { conversationKey, OWNER_REPLAY_SESSION_KEY, personalRunKey } from './conversation-key.js';
 import { wrapUntrustedContent } from '../utils/untrusted-content.js';
 import { createHash } from 'node:crypto';
 
@@ -44,17 +43,14 @@ import {
   personalJobOrder,
   personalNoticeOrder,
   sessionStartBlock,
+  MEMBER_VOICE,
   type Lesson,
   type SessionStartInput,
-  type TurnVoice,
 } from './turn-orders.js';
 import { localDateKey, localStamp, type TimeZoneSetting } from './timezone.js';
 import { messageWithCauses } from '../utils/error-message.js';
 import type { ChatSources } from '../storage/chat-sources.js';
-import type { OwnerReplyInput } from '../gateways/turn-contract.js';
-
-export const OWNER_RUNTIME_SESSION_KEY = 'owner:runtime';
-export const OWNER_REPLAY_SESSION_KEY = 'owner:replay';
+import type { ConversationTarget, OwnerReplyInput } from '../gateways/turn-contract.js';
 
 export interface OwnerMessageInput {
   id: string;
@@ -117,7 +113,8 @@ export interface StimulusDeliveryOptions {
   /** Re-read each candidate under current access, on the recipient's turn chain only. */
   readNoticeRef?: (ref: NoticeRef) => Promise<boolean>;
   retirePersonalJobText?: (operationId: string) => void;
-  member?: { principalId: string; sessionKey: string; voice: TurnVoice };
+  /** The conversation these turns run in; the common one unless named. */
+  target?: ConversationTarget;
   /** The configured common channel; a member room elsewhere is labelled a group. */
   commonChannelId?: string;
   wikiEnabled?: boolean;
@@ -575,7 +572,12 @@ type TurnPlan =
     };
 
 /** What a row's turn says, by kind; a live delta with only history lines has no turn. */
-async function planTurn(row: MailboxRow, options: StimulusDeliveryOptions): Promise<TurnPlan> {
+async function planTurn(
+  row: MailboxRow,
+  options: StimulusDeliveryOptions,
+  target: ConversationTarget
+): Promise<TurnPlan> {
+  const member = target.kind === 'member' ? target : undefined;
   const zone = options.timeZone.get();
   if (row.kind === 'owner_message') {
     const sender =
@@ -605,25 +607,22 @@ async function planTurn(row: MailboxRow, options: StimulusDeliveryOptions): Prom
             principalRoles: options.principalRoles,
             principalDisplayName: options.principalDisplayName,
             commonPrincipalId: options.commonPrincipalId,
-            sessionPrincipalId: options.member?.principalId,
+            sessionPrincipalId: member?.principalId,
             place:
-              options.member === undefined
+              member === undefined
                 ? 'common channel'
-                : !options.member.sessionKey.includes(':room:')
+                : member.room === undefined
                   ? 'private DM'
-                  : options.commonChannelId !== undefined &&
-                      options.member.sessionKey.endsWith(
-                        `:room:telegram:${options.commonChannelId}`
-                      )
+                  : member.room === options.commonChannelId
                     ? 'common channel'
                     : 'group',
           },
-          options.member?.voice
+          member && MEMBER_VOICE
         ),
     };
   }
   const jobPayload = personalJobPayload(row);
-  if (options.member && jobPayload) {
+  if (member && jobPayload) {
     const job = options.personalJobs?.find(row.principalId, jobPayload.jobId);
     if (!job || !job.enabled || job.version !== jobPayload.version)
       return { kind: 'skip', reason: 'personal job changed or deleted' };
@@ -648,7 +647,7 @@ async function planTurn(row: MailboxRow, options: StimulusDeliveryOptions): Prom
     };
   }
   const notice = personalNoticePayload(row);
-  if (options.member && notice) {
+  if (member && notice) {
     if (!options.personalNotices?.isActive(row.principalId))
       return { kind: 'skip', reason: 'personal notice person is no longer active' };
     if (options.personalNotices.isClosed(row))
@@ -665,7 +664,7 @@ async function planTurn(row: MailboxRow, options: StimulusDeliveryOptions): Prom
       render: () => personalNoticeOrder({ ...notice, refs }, row.occurredAt),
     };
   }
-  if (options.member) throw new Error(`Member turn does not support stimulus kind ${row.kind}`);
+  if (member) throw new Error(`Member turn does not support stimulus kind ${row.kind}`);
   if (row.kind === 'source_delta') {
     if (replaySourceCeiling(row) !== undefined)
       return { kind: 'turn', lessonQuery: null, render: () => replayWindowText(row, options) };
@@ -727,6 +726,7 @@ async function planTurn(row: MailboxRow, options: StimulusDeliveryOptions): Prom
 /** Serialize native turns; replay windows use their own session. */
 export function createStimulusDelivery(options: StimulusDeliveryOptions): ReplayClockDelivery {
   const turnChain = options.turnChain ?? createSerialTurnChain();
+  const target = options.target ?? { kind: 'common' };
   let activeReplaySourceEndMs: number | undefined;
   // Lessons shown in this session, cleared on a new session or a new local day: compactions are
   // not observable, so a day bounds how long a lesson stays out of view.
@@ -816,7 +816,7 @@ export function createStimulusDelivery(options: StimulusDeliveryOptions): Replay
       try {
         const replaySourceEndMs = replaySourceCeiling(row);
         activeReplaySourceEndMs = replaySourceEndMs;
-        const plan = await planTurn(row, options);
+        const plan = await planTurn(row, options, target);
         if (plan.kind === 'skip') {
           await closePersonalInput(row);
           // Kagemusha's backfill guard: only history lines, so no live turn and no record order.
@@ -827,23 +827,23 @@ export function createStimulusDelivery(options: StimulusDeliveryOptions): Replay
         const text = (blocks: readonly string[]): ContentBlock[] => [
           { type: 'text', text: blocks.filter((block) => block !== '').join('\n\n') },
         ];
+        // planTurn ran a job or notice only in a person's conversation.
+        const job = target.kind === 'member' ? personalJobPayload(row) : null;
+        const stateless =
+          job !== null || (target.kind === 'member' && personalNoticePayload(row) !== null);
         const sessionKey =
-          (personalNoticePayload(row) && options.member
-            ? personalNoticeSessionKey(row)
-            : undefined) ??
-          (personalJobPayload(row) && options.member
-            ? personalJobSessionKey(row.principalId, personalJobPayload(row)!.jobId)
-            : undefined) ??
-          options.member?.sessionKey ??
-          (replaySourceEndMs === undefined ? OWNER_RUNTIME_SESSION_KEY : OWNER_REPLAY_SESSION_KEY);
+          job !== null
+            ? personalRunKey(row.principalId, 'job', job.jobId)
+            : stateless
+              ? personalRunKey(row.principalId, 'notice', row.stimulusId)
+              : replaySourceEndMs === undefined
+                ? conversationKey(target)
+                : OWNER_REPLAY_SESSION_KEY;
         const result = await context.run(text([plan.render([], new Date())]), {
           onModelRunStarted: (id: string) => {
             modelRunId = id;
           },
           prepareSessionContent: async ({ isNewSession }) => {
-            const stateless =
-              options.member !== undefined &&
-              (personalJobPayload(row) !== null || personalNoticePayload(row) !== null);
             const lessons = await pickLessons(plan.lessonQuery, isNewSession, stateless);
             const start = isNewSession
               ? sessionStartBlock(
@@ -855,7 +855,7 @@ export function createStimulusDelivery(options: StimulusDeliveryOptions): Replay
                     principalDisplayName: options.principalDisplayName,
                     commonPrincipalId: options.commonPrincipalId,
                   },
-                  options.member?.voice
+                  target.kind === 'member' ? MEMBER_VOICE : undefined
                 )
               : '';
             const skills = (await options.skills?.(isNewSession, stateless, sessionKey)) ?? '';

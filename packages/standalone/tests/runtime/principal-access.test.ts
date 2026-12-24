@@ -175,7 +175,7 @@ describe('P1 principal access through the product dispatcher', () => {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
       agentId: 'agent-member-test',
-      sessionKey: `member:${member}:room:telegram:-100`,
+      room: '-100',
       commonChannelId: '-100',
     });
     // Only the common channel's room reads and changes owner policy.
@@ -183,7 +183,7 @@ describe('P1 principal access through the product dispatcher', () => {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
       agentId: 'agent-member-test',
-      sessionKey: `member:${member}:room:telegram:-200`,
+      room: '-200',
       commonChannelId: '-100',
     });
     expect(otherRoom.actions).not.toContain('manage.policy.read');
@@ -292,7 +292,7 @@ describe('P1 principal access through the product dispatcher', () => {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
       agentId: 'agent-member-test',
-      sessionKey: `member:${member}:room:telegram:-100`,
+      room: '-100',
     });
     const result = await surface.dispatch(
       {

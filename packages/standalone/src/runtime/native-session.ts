@@ -64,8 +64,7 @@ import type { RuntimeBackend, RuntimeEffort, RuntimeSandbox } from './config.js'
 import type { ActionSurface } from './action-surface.js';
 import type { OwnerPolicyProvider, OwnerPolicySnapshot } from './owner-policy.js';
 import { recordBackendLimits } from './backend-limits.js';
-
-export const OWNER_RUNTIME_SESSION_KEY = 'owner:runtime';
+import { OWNER_RUNTIME_SESSION_KEY } from './conversation-key.js';
 
 export interface NativeDriverOptions {
   backend: RuntimeBackend;

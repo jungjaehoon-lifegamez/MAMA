@@ -12,10 +12,7 @@ import {
 import { createActionSurface } from '../../src/runtime/action-surface.js';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
-import {
-  memberRoomSessionKey,
-  resolvePrincipalAccess,
-} from '../../src/runtime/principal-access.js';
+import { resolvePrincipalAccess } from '../../src/runtime/principal-access.js';
 
 const COMMON = 'common-fixture';
 const read = {
@@ -80,12 +77,12 @@ describe('google.read grants and traces', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  const access = (principalId: string, sessionKey?: string) =>
+  const access = (principalId: string, room?: string) =>
     resolvePrincipalAccess(principalId, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
       agentId: `agent-${principalId}`,
-      ...(sessionKey === undefined ? {} : { sessionKey }),
+      ...(room === undefined ? {} : { room }),
     });
   const call = (context: Omit<ActionContext, 'operationId'>, input: unknown = read) =>
     surface.dispatch(
@@ -125,8 +122,8 @@ describe('google.read grants and traces', () => {
     const denied: ActionResult[] = [
       await call({ access: access(plain) }),
       // A room is a group: other people read what its session reads.
-      await call({ access: access(ownerRole, memberRoomSessionKey(ownerRole, 'fixture-room')) }),
-      await call({ access: access(plain, memberRoomSessionKey(plain, 'fixture-room')) }),
+      await call({ access: access(ownerRole, 'fixture-room') }),
+      await call({ access: access(plain, 'fixture-room') }),
     ];
     for (const result of denied)
       expect(result).toMatchObject({

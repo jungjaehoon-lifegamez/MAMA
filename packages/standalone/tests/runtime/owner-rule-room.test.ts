@@ -9,10 +9,7 @@ import {
   type ActionContext,
 } from '@jungjaehoon/mama-core';
 import { createActionSurface } from '../../src/runtime/action-surface.js';
-import {
-  resolvePrincipalAccess,
-  memberRoomSessionKey,
-} from '../../src/runtime/principal-access.js';
+import { resolvePrincipalAccess } from '../../src/runtime/principal-access.js';
 import { ownerRuleIds, guardOwnerRules } from '../../src/runtime/owner-authority.js';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
@@ -92,7 +89,7 @@ const room = (channel = '-100'): ActionContext => ({
     adapter: db.adapter,
     ownerAccess: surface.ownerAccess,
     agentId: 'member-agent',
-    sessionKey: memberRoomSessionKey(member, channel),
+    room: channel,
   }),
   session: { sourceMessageRef: `telegram:${channel}:2` },
 });

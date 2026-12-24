@@ -7,10 +7,7 @@ import { createKnowledge, createPrincipalRepository } from '@jungjaehoon/mama-co
 import { createActionSurface } from '../../src/runtime/action-surface.js';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
-import {
-  memberRoomSessionKey,
-  resolvePrincipalAccess,
-} from '../../src/runtime/principal-access.js';
+import { resolvePrincipalAccess } from '../../src/runtime/principal-access.js';
 import {
   createPersonalSourceStore,
   personalChannelKey,
@@ -92,12 +89,12 @@ describe('personal source access', () => {
     rmSync(root, { recursive: true, force: true });
   });
 
-  const access = (principalId: string, sessionKey?: string) =>
+  const access = (principalId: string, room?: string) =>
     resolvePrincipalAccess(principalId, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
       agentId: `agent-${principalId}`,
-      ...(sessionKey === undefined ? {} : { sessionKey }),
+      ...(room === undefined ? {} : { room }),
     });
 
   it('an owner-role person reads only their own personal channels, and manages them', () => {
@@ -121,16 +118,14 @@ describe('personal source access', () => {
     expect(personal(common.connectors)).toEqual([]);
     expect(personal(common.connectorWideRead)).toEqual([]);
     expect(personal(access(plain).connectors)).toEqual([]);
-    expect(
-      personal(access(ownerRole, memberRoomSessionKey(ownerRole, 'fixture-room')).connectors)
-    ).toEqual([]);
+    expect(personal(access(ownerRole, 'fixture-room').connectors)).toEqual([]);
     expect(common.connectors ?? []).not.toContain('personal-chatwork');
     expect(common.connectorWideRead ?? []).not.toContain('personal-chatwork');
     for (const action of SOURCE_ACTIONS) expect(common.actions).not.toContain(action);
     const member = access(plain);
     expect(member.connectors ?? []).not.toContain('personal-chatwork');
     for (const action of SOURCE_ACTIONS) expect(member.actions).not.toContain(action);
-    const room = access(ownerRole, memberRoomSessionKey(ownerRole, 'fixture-room'));
+    const room = access(ownerRole, 'fixture-room');
     expect(room.connectors ?? []).not.toContain('personal-chatwork');
     for (const action of SOURCE_ACTIONS) expect(room.actions).not.toContain(action);
   });
