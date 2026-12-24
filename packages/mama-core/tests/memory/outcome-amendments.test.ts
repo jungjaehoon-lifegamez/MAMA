@@ -102,6 +102,28 @@ describe('PR4B outcome history: append-only amendments with a maintained project
     expect(count.n).toBe(1);
   });
 
+  it('lets the latest outcome win when an earlier one comes back, and still replays a repeat', async () => {
+    seedDecision('decision-target-4');
+    for (const outcome of ['SUCCESS', 'FAILED', 'SUCCESS', 'SUCCESS'])
+      await updateDecisionOutcome('decision-target-4', { outcome });
+
+    const db = getAdapter();
+    expect(
+      db.prepare('SELECT outcome FROM decisions WHERE id = ?').get('decision-target-4')
+    ).toEqual({ outcome: 'SUCCESS' });
+    const history = db
+      .prepare(
+        `SELECT json_extract(payload_json, '$.outcome') AS outcome FROM decisions
+         WHERE record_kind = 'judgment' AND id <> 'decision-target-4' ORDER BY rowid`
+      )
+      .all();
+    expect(history).toEqual([
+      { outcome: 'SUCCESS' },
+      { outcome: 'FAILED' },
+      { outcome: 'SUCCESS' },
+    ]);
+  });
+
   it('fails when the target decision does not exist', async () => {
     await expect(updateDecisionOutcome('missing-id', { outcome: 'SUCCESS' })).rejects.toThrow(
       /Decision not found/

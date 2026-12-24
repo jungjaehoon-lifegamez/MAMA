@@ -104,7 +104,7 @@ export interface OutcomeAmendmentInput {
 /**
  * Append one judgment record carrying an authored outcome change and apply the
  * maintained `decisions` projection columns on the target in the same
- * transaction. Identical payloads on the same target replay the stored receipt
+ * transaction. The latest outcome wins; repeating it replays the stored receipt
  * instead of appending a second record.
  */
 export async function appendOutcomeAmendment(
@@ -129,11 +129,25 @@ export async function appendOutcomeAmendment(
     duration_days: input.durationDays ?? null,
     ...(input.payload ?? {}),
   };
+  const topic = `judgment/${decisionId}`;
+  const stated = canonicalizeJSON(payload);
+  // The id names this change after the one it follows, so an outcome that comes back is a new
+  // change, while the same update sent again names the change already made. The writer adds the
+  // values it replaced to the payload it stores; a retirement shares the topic and states none.
+  const previous = adapter
+    .prepare(
+      `SELECT c.command_id AS id FROM judgment_commands c
+         JOIN decisions d ON d.id = c.record_id
+        WHERE d.topic = ? AND json_type(d.payload_json, '$.outcome') IS NOT NULL
+          AND json_remove(d.payload_json, '$.replacedValues') IS NOT json(?)
+        ORDER BY d.rowid DESC LIMIT 1`
+    )
+    .get(topic, stated) as { id: string } | undefined;
   const commandId =
     input.commandId ??
     `outcome:${decisionId}:${crypto
       .createHash('sha256')
-      .update(canonicalizeJSON(payload))
+      .update(previous === undefined ? stated : `${stated}\n${previous.id}`)
       .digest('hex')
       .slice(0, 16)}`;
   const amendment: JudgmentAmendment = { target: { kind: 'memory', id: decisionId } };
@@ -150,7 +164,7 @@ export async function appendOutcomeAmendment(
       // Audit records point at the amended memory through the 'amends' link
       // rather than sharing its topic, so they never enter the topic's
       // evolution candidate pool or current-truth recall.
-      topic: `judgment/${decisionId}`,
+      topic,
       summary: `Outcome ${input.outcome ?? 'update'} recorded for ${decisionId}`,
       ...(input.failureReason || input.limitation
         ? { reasoning: (input.failureReason ?? input.limitation)! }

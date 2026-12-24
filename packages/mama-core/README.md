@@ -25,16 +25,16 @@ defines root exports. Representative root exports:
 
 Every public subpath below is relative to `@jungjaehoon/mama-core`:
 
-| Area                  | Export paths                                                                                                                       |
-| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Root                  | `.`                                                                                                                                |
-| Memory and storage    | `./embeddings`, `./memory/types`, `./db-manager`, `./mama-api`                                                                     |
-| Helpers               | `./relevance-scorer`, `./debug-logger`, `./decision-formatter`, `./errors`, `./canonicalize`                                       |
-| Evidence and records  | `./connectors`, `./connectors/event-index`, `./connectors/raw-query`, `./provenance/source-ref`, `./registry/store`, `./knowledge` |
-| Actions               | `./operations/owner-action-effects`, `./action-contracts`, `./api/catalog`, `./api/dispatch`                                       |
-| Transport and runtime | `./client/client`, `./client/ipc`, `./runtime/*`                                                                                   |
+| Area                  | Export paths                                                                                 |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| Root                  | `.`                                                                                          |
+| Memory and storage    | `./embeddings`, `./memory/types`, `./db-manager`, `./mama-api`                               |
+| Helpers               | `./relevance-scorer`, `./debug-logger`, `./decision-formatter`, `./errors`, `./canonicalize` |
+| Evidence and records  | `./provenance/source-ref`, `./registry/store`, `./knowledge`                                 |
+| Actions               | `./operations/owner-action-effects`, `./action-contracts`, `./api/catalog`, `./api/dispatch` |
+| Transport and runtime | `./client/client`, `./client/ipc`, `./runtime/*`                                             |
 
-The two event-index paths export the same module. Runtime subpaths map to compiled JavaScript
+Runtime subpaths map to compiled JavaScript
 and declarations under `dist/runtime/`. Source files without an export path are internal.
 
 After installing the package, a minimal CommonJS example is:
