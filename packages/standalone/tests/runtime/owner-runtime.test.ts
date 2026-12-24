@@ -3,14 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import type { NativeSessionHandle } from '@jungjaehoon/mama-core/runtime/runtime';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
-import {
-  readOwnerMemoryRecords,
-  createOwnerRuntime,
-  runtimeModelRun,
-  type OwnerRuntimeOptions,
-} from '../../src/runtime/owner-runtime.js';
+import { createOwnerRuntime } from '../../src/runtime/owner-runtime.js';
+import { readOwnerMemoryRecords, runtimeModelRun } from '../../src/runtime/conversation.js';
 import {
   createPrincipalRepository,
   exportPrincipalRecords,
@@ -23,6 +18,7 @@ import type { IModelRunner } from '@jungjaehoon/mama-core/runtime/drivers/types'
 import { createOwnerPolicyProvider } from '../../src/runtime/owner-policy.js';
 import { createClient } from '@jungjaehoon/mama-core/client/client';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
+import { fixtureModel } from '../helpers/fixture-model.js';
 
 const homes: string[] = [];
 
@@ -91,7 +87,7 @@ describe('owner runtime assembly', () => {
         hostToolDefinitions: () => [],
         callTool: async () => ({}),
         modelRun: runtimeModelRun(
-          { model: 'fixture', backend: 'claude', agentId: 'fixture-agent' } as OwnerRuntimeOptions,
+          { model: 'fixture', backend: 'claude', agentId: 'fixture-agent' },
           db
         ),
       });
@@ -189,7 +185,6 @@ describe('owner runtime assembly', () => {
   it('routes authenticated Claude socket caller facts to the active native session', async () => {
     const home = mkdtempSync(join(tmpdir(), 'caller-socket-'));
     homes.push(home);
-    const callAction = vi.fn(async () => ({ status: 'completed' as const, data: { ok: true } }));
     const owner = await createOwnerRuntime({
       backend: 'claude',
       model: 'fixture-model',
@@ -203,10 +198,13 @@ describe('owner runtime assembly', () => {
       ownerPrincipalId: 'owner',
       agentId: 'agent',
       scopes: [],
-      nativeSession: { stop: async () => {}, callAction },
+      createAgent: () => fixtureModel('claude'),
       maxTurns: 10,
       timeout: 1_000,
     });
+    const callAction = vi
+      .spyOn(owner.conversations.open({ kind: 'common' }), 'callAction')
+      .mockResolvedValue({ status: 'completed', data: { ok: true } });
     try {
       const client = createClient({
         socketPath: join(home, 'runtime.sock'),
@@ -250,7 +248,6 @@ describe('owner runtime assembly', () => {
   it('passes the embedder into real knowledge so work.create stores a vector', async () => {
     const home = mkdtempSync(join(tmpdir(), 'mama-owner-runtime-'));
     homes.push(home);
-    const nativeSession: NativeSessionHandle = { stop: async () => {} };
     const embed = vi.fn(async () => new Float32Array(1024).fill(0.25));
     const owner = await createOwnerRuntime({
       backend: 'codex',
@@ -266,7 +263,7 @@ describe('owner runtime assembly', () => {
       agentId: 'agent',
       scopes: [{ kind: 'project', id: 'scope' }],
       embedder: { embed },
-      nativeSession,
+      createAgent: () => fixtureModel('codex'),
       maxTurns: 20,
       timeout: 1_000,
     });
@@ -294,7 +291,6 @@ describe('owner runtime assembly', () => {
   it('lets the owner save a correction under user and connector channel scopes', async () => {
     const home = mkdtempSync(join(tmpdir(), 'mama-owner-memory-scope-'));
     homes.push(home);
-    const nativeSession: NativeSessionHandle = { stop: async () => {} };
     const embed = vi.fn(async () => new Float32Array(1024).fill(0.25));
     const owner = await createOwnerRuntime({
       backend: 'codex',
@@ -310,7 +306,7 @@ describe('owner runtime assembly', () => {
       agentId: 'agent',
       scopes: [{ kind: 'global', id: 'system' }],
       embedder: { embed },
-      nativeSession,
+      createAgent: () => fixtureModel('codex'),
       maxTurns: 20,
       timeout: 1_000,
     });
@@ -352,7 +348,7 @@ describe('owner runtime assembly', () => {
       ownerPrincipalId: 'owner',
       agentId: 'agent',
       scopes: [{ kind: 'global', id: 'system' }],
-      nativeSession: { stop: async () => {} },
+      createAgent: () => fixtureModel('codex'),
       maxTurns: 20,
       timeout: 1_000,
     });
@@ -382,24 +378,12 @@ describe('owner runtime assembly', () => {
     let shown!: () => void;
     const firstProgress = new Promise<void>((resolve) => (shown = resolve));
     const progress = vi.fn(async (_ref: string, _text: string) => shown());
-    const runTurn = vi.fn<NonNullable<NativeSessionHandle['runTurn']>>(
-      async (_content, request) => {
-        request?.streamCallbacks?.onInputDispatch?.({
-          backend: 'codex',
-          sessionId: 'owner-thread',
-          inputId: request.nativeInputId!,
-        });
-        request?.streamCallbacks?.onAccepted?.({
-          backend: 'codex',
-          sessionId: 'owner-thread',
-          turnId: 'turn-1',
-        });
-        request?.streamCallbacks?.onCommentary?.('public progress note');
-        request?.streamCallbacks?.onToolUse?.('memory.search', {});
-        await Promise.race([firstProgress, new Promise((resolve) => setTimeout(resolve, 9000))]);
-        return { response: '[ack]', modelRunId: 'run-1' } as never;
-      }
-    );
+    const model = fixtureModel('codex', async ({ callbacks }) => {
+      callbacks?.onCommentary?.('public progress note');
+      callbacks?.onToolUse?.('memory.search', {});
+      await Promise.race([firstProgress, new Promise((resolve) => setTimeout(resolve, 9000))]);
+      return '[ack]';
+    });
     const owner = await createOwnerRuntime({
       backend: 'codex',
       model: 'test-model',
@@ -416,7 +400,7 @@ describe('owner runtime assembly', () => {
       commonChannelId: '-100',
       scopes: [{ kind: 'global', id: 'system' }],
       embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-      nativeSession: { stop: async () => {}, runTurn },
+      createAgent: () => model,
       maxTurns: 20,
       timeout: 10_000,
     });
@@ -445,26 +429,10 @@ describe('owner runtime assembly', () => {
     const home = mkdtempSync(join(tmpdir(), 'mama-owner-session-start-'));
     homes.push(home);
     let prompt = '';
-    const runTurn = vi.fn<NonNullable<NativeSessionHandle['runTurn']>>(
-      async (_content, request) => {
-        request?.streamCallbacks?.onInputDispatch?.({
-          backend: 'codex',
-          sessionId: 'owner-thread',
-          inputId: request.nativeInputId!,
-        });
-        request?.streamCallbacks?.onAccepted?.({
-          backend: 'codex',
-          sessionId: 'owner-thread',
-          turnId: 'turn-1',
-        });
-        const prepared = await request?.prepareSessionContent?.({
-          sessionId: 'owner-thread',
-          isNewSession: true,
-        });
-        prompt = prepared?.map((block) => ('text' in block ? block.text : '')).join('\n') ?? '';
-        return { response: '[ack]', modelRunId: 'run-1' } as never;
-      }
-    );
+    const model = fixtureModel('codex', ({ text }) => {
+      prompt = text;
+      return '[ack]';
+    });
     const owner = await createOwnerRuntime({
       backend: 'codex',
       model: 'test-model',
@@ -479,7 +447,7 @@ describe('owner runtime assembly', () => {
       agentId: 'agent',
       scopes: [{ kind: 'global', id: 'system' }],
       embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-      nativeSession: { stop: async () => {}, runTurn },
+      createAgent: () => model,
       maxTurns: 20,
       timeout: 1_000,
     });
@@ -515,7 +483,7 @@ describe('owner runtime assembly', () => {
         occurredAt: Date.now(),
         text: 'hello',
       });
-      await vi.waitFor(() => expect(runTurn).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(prompt).not.toBe(''));
       expect(prompt).toContain('kept-decision');
       expect(prompt).not.toContain('retired-decision');
       expect(prompt).not.toContain('no longer true');

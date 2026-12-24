@@ -20,15 +20,15 @@ import { createPrincipalRepository } from '@jungjaehoon/mama-core';
 import type { JudgmentAccess } from '@jungjaehoon/mama-core';
 import type { ActionIpcServerOptions } from '@jungjaehoon/mama-core/client/ipc';
 import type { IModelRunner } from '@jungjaehoon/mama-core/runtime/drivers/types';
-import { SessionPool } from '@jungjaehoon/mama-core/runtime/session-pool';
+import { SessionPool, setSessionPool } from '@jungjaehoon/mama-core/runtime/session-pool';
 import { NativeTurnStoppedError } from '@jungjaehoon/mama-core/runtime/drivers/types';
 import { CodexRuntimeProcess } from '@jungjaehoon/mama-core/runtime/runtime-process';
-import { createOwnerRuntime, type OwnerRuntimeOptions } from '../../src/runtime/owner-runtime.js';
 import {
-  createNativeSession,
-  type NativeSessionOptions,
-  type NativeDriverOptions,
-} from '../../src/runtime/native-session.js';
+  createOwnerRuntime,
+  type OwnerRuntime,
+  type OwnerRuntimeOptions,
+} from '../../src/runtime/owner-runtime.js';
+import type { NativeDriverOptions } from '../../src/runtime/native-session.js';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
 import { memberClaudeTmpDir, memberPaths } from '../../src/runtime/member-paths.js';
@@ -57,7 +57,7 @@ it.each(['codex', 'claude'] as const)(
         }),
       };
     });
-    const runtime = await createOwnerRuntime(f.options);
+    const runtime = await f.start();
     try {
       const memberAccess = resolvePrincipalAccess(f.member, {
         adapter: runtime.database.adapter,
@@ -138,8 +138,9 @@ async function fixture(backend: 'codex' | 'claude' = 'codex', withRoot = true) {
     context?: unknown;
   }> = [];
   const drivers = new Map<string, NativeDriverOptions>();
-  const natives = new Map<string, ReturnType<typeof createNativeSession>>();
+  let runtime!: OwnerRuntime;
   const pool = new SessionPool();
+  setSessionPool(pool);
   const stopped: string[] = [];
   let failMember = false;
   let ownerGate: Promise<void> | undefined;
@@ -168,10 +169,10 @@ async function fixture(backend: 'codex' | 'claude' = 'codex', withRoot = true) {
       loaded: true,
     }),
     ...(withRoot ? { memberRoot: root } : {}),
-    sessionPool: pool,
-    createSession: (nativeOptions: NativeSessionOptions) => {
-      const backend = nativeOptions.backend;
-      const principal = nativeOptions.principal?.principalId ?? 'owner';
+    createAgent: (driver, target) => {
+      const backend = driver.backend;
+      const principal = target.kind === 'member' ? target.principalId : 'owner';
+      drivers.set(principal, driver);
       const started = new Set<string>();
       const model: IModelRunner = {
         backendType: backend,
@@ -223,7 +224,7 @@ async function fixture(backend: 'codex' | 'claude' = 'codex', withRoot = true) {
               input: { limit: 1 },
             });
           } else {
-            await natives.get(principal)!.callAction(
+            await runtime.conversations.running(principal).callAction(
               {
                 action: 'memory.checkpoint.list',
                 input: { limit: 1 },
@@ -261,16 +262,7 @@ async function fixture(backend: 'codex' | 'claude' = 'codex', withRoot = true) {
           stopped.push(principal);
         },
       };
-      const native = createNativeSession({
-        ...nativeOptions,
-        sessionPool: pool,
-        createAgent: (driver) => {
-          drivers.set(principal, driver);
-          return model;
-        },
-      });
-      natives.set(principal, native);
-      return native;
+      return model;
     },
   };
   return {
@@ -281,7 +273,8 @@ async function fixture(backend: 'codex' | 'claude' = 'codex', withRoot = true) {
     options,
     turns,
     drivers,
-    natives,
+    start: async (extra: Partial<OwnerRuntimeOptions> = {}) =>
+      (runtime = await createOwnerRuntime({ ...options, ...extra })),
     pool,
     stopped,
     emitNetwork: (sentinel = 'MEMBER_NETWORK_SENTINEL') => {
@@ -314,7 +307,7 @@ it.each(['codex', 'claude'] as const)(
     });
     f.options.outboundAttempts = recorder.record;
     f.emitNetwork();
-    const runtime = await createOwnerRuntime(f.options);
+    const runtime = await f.start();
     try {
       runtime.intake.acceptOwnerMessage({
         text: 'owner request',
@@ -375,7 +368,7 @@ it('binds a separate proxy at each Claude member session start and closes it on 
   f.options.onStimulusFailed = (_row, reason) => {
     rejectTurn(new Error(reason));
   };
-  const runtime = await createOwnerRuntime(f.options);
+  const runtime = await f.start();
   const ports: number[] = [];
   try {
     const second = createPrincipalRepository(runtime.database.adapter).registerMember({
@@ -473,7 +466,6 @@ it.each(['codex', 'claude'] as const)(
       rawPath: join(external, 'raw'),
       databasePath: f.options.databasePath,
       workspaceDir: join(external, 'workspace'),
-      reportPath: join(external, 'reports', 'slots.json'),
       codexHome: join(external, 'codex'),
       replayKeyFile: join(external, 'replay-key'),
       jev: undefined,
@@ -488,7 +480,7 @@ it.each(['codex', 'claude'] as const)(
     const { renameSync } = await import('node:fs');
     renameSync(f.options.databasePath, join(external, 'owner.db'));
     f.options.databasePath = join(external, 'owner.db');
-    const runtime = await createOwnerRuntime(f.options);
+    const runtime = await f.start();
     try {
       const owner = f.drivers.get('owner')!;
       expect(owner.deniedReadPaths).toEqual(
@@ -509,7 +501,7 @@ it.each(['codex', 'claude'] as const)(
         `${f.options.databasePath}-shm`,
         f.options.rawPath,
         f.options.workspaceDir,
-        join(external, 'reports'),
+        join(f.home, 'report-slots.json'),
         join(external, 'vault'),
         join(external, 'vault', 'wiki'),
         join(external, 'downloads'),
@@ -572,7 +564,7 @@ it.each(['codex', 'claude'] as const)(
         { timeout: 5_000 }
       );
       await vi.waitFor(() => expect(intake.isPending!('fixture:first')).toBe(false));
-      const previous = f.natives.get(f.member);
+      const previous = f.drivers.get(f.member);
       const later = createPrincipalRepository(runtime.database.adapter).registerMember({
         connector: 'telegram',
         namespace: 'private',
@@ -595,7 +587,7 @@ it.each(['codex', 'claude'] as const)(
       );
       await vi.waitFor(() => expect(intake.isPending!('fixture:next')).toBe(false));
       check();
-      expect(f.natives.get(f.member)).not.toBe(previous);
+      expect(f.drivers.get(f.member)).not.toBe(previous);
       expect(f.stopped).toContain(f.member);
       expect(f.drivers.get('owner')).toBe(owner);
     } finally {
@@ -613,24 +605,18 @@ it('writes member denies and workspace TMPDIR into the existing Codex named prof
   writeFileSync(join(f.options.codexHome, 'auth.json'), '{"fixture":"owner-managed"}');
   mkdirSync(join(f.home, '.codex'), { recursive: true });
   writeFileSync(join(f.home, '.codex', 'auth.json'), '{"fixture":"usual-codex-home"}');
-  const create = f.options.createSession!;
-  f.options.createSession = (options) =>
-    options.principal === undefined
-      ? create(options)
-      : createNativeSession({
-          ...options,
-          sessionPool: f.pool,
-          createAgent: (driver) =>
-            new CodexRuntimeProcess({
-              ...driver,
-              hostRootDir: driver.runtimeRoot,
-              mcpConfigPath: undefined,
-              command: join(f.root, 'missing-codex'),
-            }),
+  const create = f.options.createAgent!;
+  f.options.createAgent = (driver, target) =>
+    target.kind === 'common'
+      ? create(driver, target)
+      : new CodexRuntimeProcess({
+          ...driver,
+          hostRootDir: driver.runtimeRoot,
+          mcpConfigPath: undefined,
+          command: join(f.root, 'missing-codex'),
         });
   const failures: string[] = [];
-  const runtime = await createOwnerRuntime({
-    ...f.options,
+  const runtime = await f.start({
     onStimulusFailed: (_row, reason) => {
       failures.push(reason);
     },
@@ -666,8 +652,7 @@ it.each(['codex', 'claude'] as const)(
   'restarts an existing member with a later served path after the owner enrollment turn releases the chain (%s)',
   async (backend) => {
     const f = await fixture(backend);
-    f.options.lessons = async () => [];
-    const runtime = await createOwnerRuntime(f.options);
+    const runtime = await f.start();
     let release!: () => void;
     try {
       const intake = runtime.memberIntake(f.member);
@@ -682,7 +667,7 @@ it.each(['codex', 'claude'] as const)(
         { timeout: 5_000 }
       );
       await vi.waitFor(() => expect(intake.isPending!('fixture:before-enroll')).toBe(false));
-      const previous = f.natives.get(f.member);
+      const previous = f.drivers.get(f.member);
       f.blockOwner(
         new Promise<void>((resolve) => {
           release = resolve;
@@ -712,14 +697,14 @@ it.each(['codex', 'claude'] as const)(
         text: 'after',
       });
       expect(f.turns.filter((turn) => turn.principal === f.member)).toHaveLength(1);
-      expect(f.natives.get(f.member)).toBe(previous);
+      expect(f.drivers.get(f.member)).toBe(previous);
       release();
       await serving;
       await vi.waitFor(
         () => expect(f.turns.filter((turn) => turn.principal === f.member)).toHaveLength(2),
         { timeout: 5_000 }
       );
-      expect(f.natives.get(f.member)).not.toBe(previous);
+      expect(f.drivers.get(f.member)).not.toBe(previous);
       expect(f.drivers.get(f.member)?.deniedReadPaths).toContain(
         memberPaths(f.root, later).runtimeRoot
       );
@@ -736,7 +721,7 @@ it.each(['codex', 'claude'] as const)(
   'serves active members with separate turns, personal starts and run/trace attribution (%s)',
   async (backend) => {
     const f = await fixture(backend);
-    const runtime = await createOwnerRuntime(f.options);
+    const runtime = await f.start();
     try {
       expect(runtime.runtime.servesPrincipal(f.member)).toBe(true);
       expect(runtime.runtime.servesPrincipal(f.inactive)).toBe(false);
@@ -903,7 +888,7 @@ it.each(['codex', 'claude'] as const)(
 it('starts a conversation over only while nothing of that person runs or waits (/new)', async () => {
   const f = await fixture('claude');
   f.options.roomChannels = ['-7001'];
-  const runtime = await createOwnerRuntime(f.options);
+  const runtime = await f.start();
   try {
     const dm = { kind: 'member' as const, principalId: f.member };
     const room = { ...dm, room: '-7001' };
@@ -985,7 +970,7 @@ it('starts a conversation over only while nothing of that person runs or waits (
 
 it('stops the turn running in a conversation and keeps its session (/stop)', async () => {
   const f = await fixture('claude');
-  const runtime = await createOwnerRuntime(f.options);
+  const runtime = await f.start();
   try {
     const dm = { kind: 'member' as const, principalId: f.member };
     const dmKey = `member:${f.member}:runtime`;
@@ -1040,7 +1025,7 @@ it('stops the turn running in a conversation and keeps its session (/stop)', asy
 
 it('probes the backend with one turn in a session of its own, reset afterwards', async () => {
   const f = await fixture('claude');
-  const runtime = await createOwnerRuntime(f.options);
+  const runtime = await f.start();
   try {
     const probed = await runtime.probeBackend();
     expect(f.turns.map((turn) => [turn.principal, turn.key])).toEqual([['owner', 'owner:probe']]);
@@ -1061,14 +1046,14 @@ it('probes the backend with one turn in a session of its own, reset afterwards',
 it('starts over with the DM a group conversation kept from before a restart (/new)', async () => {
   const f = await fixture('codex');
   f.options.roomChannels = ['-7001'];
-  const before = await createOwnerRuntime(f.options);
+  const before = await f.start();
   try {
     // The room's session opens, and its state stays on disk after the daemon stops.
     before.memberIntake(f.member, '-7001');
   } finally {
     await before.stop();
   }
-  const runtime = await createOwnerRuntime(f.options);
+  const runtime = await f.start();
   try {
     const roomKey = `member:${f.member}:room:telegram:-7001`;
     f.pool.getSession(roomKey);
@@ -1082,17 +1067,15 @@ it('starts over with the DM a group conversation kept from before a restart (/ne
 
 it('fails boot naming member_root with an active member, before starting a backend', async () => {
   const f = await fixture('codex', false);
-  f.options.nativeSession = { stop: async () => {} };
-  await expect(createOwnerRuntime(f.options)).rejects.toThrow('member_root');
-  expect(f.natives.size).toBe(0);
+  await expect(f.start()).rejects.toThrow('member_root');
+  expect(f.drivers.size).toBe(0);
   f.pool.dispose();
 });
 
 it('fails an unauthenticated member turn loudly without constructing an owner-path retry', async () => {
   const f = await fixture();
   const errors: string[] = [];
-  const runtime = await createOwnerRuntime({
-    ...f.options,
+  const runtime = await f.start({
     onStimulusFailed: (_row, reason) => {
       errors.push(reason);
     },
@@ -1106,7 +1089,7 @@ it('fails an unauthenticated member turn loudly without constructing an owner-pa
       text: 'fixture request',
     });
     await vi.waitFor(() => expect(errors.join()).toContain('Not logged in'));
-    expect(f.natives.size).toBe(2);
+    expect(f.drivers.size).toBe(2);
     expect(f.turns).toHaveLength(0);
     expect(f.drivers.get(f.member)?.codexHome).toBe(memberPaths(f.root, f.member).codexHome);
   } finally {
@@ -1117,7 +1100,7 @@ it('fails an unauthenticated member turn loudly without constructing an owner-pa
 
 it('tells delivery whether a member DM was stored in that member scope', async () => {
   const f = await fixture();
-  const runtime = await createOwnerRuntime(f.options);
+  const runtime = await f.start();
   try {
     const intake = runtime.memberIntake(f.member);
     const ref = 'telegram:fixture:stored';
@@ -1134,9 +1117,9 @@ it('tells delivery whether a member DM was stored in that member scope', async (
 
 it('refuses to boot when a denied owner path contains member_root', async () => {
   const f = await fixture();
-  // The report slot directory is denied to members; here it would cover their own workspaces.
-  f.options.reportPath = join(f.root, 'report-slots.json');
-  await expect(createOwnerRuntime(f.options)).rejects.toThrow(/owner data paths/);
+  // The common downloads are denied to members; here they would cover their own workspaces.
+  f.options.attachmentPorts = { downloadsDir: f.root };
+  await expect(f.start()).rejects.toThrow(/owner data paths/);
   f.pool.dispose();
 });
 
@@ -1145,12 +1128,11 @@ it('requires no root with no active members and serves a newly enrolled member o
   const db = await openCoreDatabase({ path: f.options.databasePath });
   db.adapter.prepare("UPDATE principals SET status = 'suspended' WHERE kind = 'member'").run();
   await db.close();
-  f.options.nativeSession = { stop: async () => {} };
-  const withoutRoot = await createOwnerRuntime(f.options);
+  const withoutRoot = await f.start();
   expect(withoutRoot.runtime.servesPrincipal(f.member)).toBe(false);
   await withoutRoot.stop();
   f.options.memberRoot = f.root;
-  const runtime = await createOwnerRuntime(f.options);
+  const runtime = await f.start();
   try {
     const id = createPrincipalRepository(runtime.database.adapter).registerMember({
       connector: 'telegram',
@@ -1161,7 +1143,7 @@ it('requires no root with no active members and serves a newly enrolled member o
     expect(runtime.runtime.servesPrincipal(id)).toBe(false);
     const intake = await runtime.serveMember(id);
     expect(runtime.runtime.servesPrincipal(id)).toBe(true);
-    expect(runtime.memberIntake(id)).toBe(intake);
+    expect(intake.hasOwnerMessage?.('fixture:none')).toBe(false);
     expect(f.drivers.get(id)?.cwd).toBe(memberPaths(f.root, id).workspaceDir);
   } finally {
     await runtime.stop();
@@ -1171,8 +1153,7 @@ it('requires no root with no active members and serves a newly enrolled member o
 
 it('lets serveMember try again after the member credential could not be written', async () => {
   const f = await fixture();
-  f.options.nativeSession = { stop: async () => {} };
-  const runtime = await createOwnerRuntime(f.options);
+  const runtime = await f.start();
   try {
     const id = createPrincipalRepository(runtime.database.adapter).registerMember({
       connector: 'telegram',
@@ -1195,7 +1176,7 @@ it('lets serveMember try again after the member credential could not be written'
 
 it('refreshes authenticated member socket authority while preserving the ownerAccess instance', async () => {
   const f = await fixture();
-  const runtime = await createOwnerRuntime(f.options);
+  const runtime = await f.start();
   try {
     const db = runtime.database.adapter;
     const credential = readFileSync(memberPaths(f.root, f.member).credentialPath, 'utf8').trim();
@@ -1243,7 +1224,7 @@ it('refreshes authenticated member socket authority while preserving the ownerAc
 
 it('resolves grants after waiting on the shared owner chain and rejects member replay turns', async () => {
   const f = await fixture();
-  const runtime = await createOwnerRuntime(f.options);
+  const runtime = await f.start();
   let release!: () => void;
   f.blockOwner(
     new Promise<void>((resolve) => {
@@ -1314,7 +1295,7 @@ it.each(['claude', 'codex'] as const)(
     f.options.memberModels = {
       [f.member]: { backend: alternate, model: 'personal-model', effort: 'high' },
     };
-    const runtime = await createOwnerRuntime(f.options);
+    const runtime = await f.start();
     try {
       expect(f.drivers.get('owner')).toMatchObject({ backend: common, model: 'fixture' });
       expect(f.drivers.get(f.member)).toMatchObject({

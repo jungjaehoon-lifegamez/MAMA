@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MemoryRecord } from '@jungjaehoon/mama-core';
-import { guidanceInSearchOrder } from '../../src/runtime/owner-runtime.js';
+import { guidanceInSearchOrder } from '../../src/runtime/guidance.js';
 
 function record(id: string, kind: MemoryRecord['kind'], status: MemoryRecord['status'] = 'active') {
   return {

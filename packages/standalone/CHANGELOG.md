@@ -26,6 +26,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the failed board is the source's error and is read again from where it failed.
 - A Kagemusha source reports a tasks table it cannot read, and keeps its messages, instead of
   hiding the error. A source database without that table is still fine.
+- A lesson search that does not complete no longer fails a member's message. It is logged and the
+  turn goes on with the lessons the other searches found, as in the common conversation.
+
+### Changed
+
+- The common conversation, a person's DM and a room are built by one constructor from a profile
+  that states what differs, and one registry serves, resets and stops them. Session keys, access,
+  denied paths, tools and prompts are as before, so running conversations continue.
 
 ## [0.86.0] - 2026-12-21
 

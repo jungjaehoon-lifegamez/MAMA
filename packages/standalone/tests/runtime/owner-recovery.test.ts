@@ -5,9 +5,9 @@ import { tmpdir } from 'node:os';
 import { createRequire } from 'node:module';
 import { createOwnerRuntime, type OwnerRuntime } from '../../src/runtime/owner-runtime.js';
 import type { NativeTurnResult } from '@jungjaehoon/mama-core/runtime/native-turn';
-import type { NativeSessionHandle } from '@jungjaehoon/mama-core/runtime/runtime';
 import type { MailboxRow } from '@jungjaehoon/mama-core/runtime/mailbox';
 import { createStimulusDelivery } from '../../src/runtime/stimulus-delivery.js';
+import { fixtureModel, type FixtureTurn } from '../helpers/fixture-model.js';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
 
 vi.mock('@jungjaehoon/mama-core', async (original) => ({
@@ -41,21 +41,7 @@ async function setup() {
   const delivered: string[] = [];
   const failures: string[] = [];
   const uncertain: string[] = [];
-  const runTurn = vi.fn<NonNullable<NativeSessionHandle['runTurn']>>(async (_content, request) => {
-    const nativeInputId = request?.nativeInputId;
-    if (!nativeInputId) throw new Error('test run is missing its native input id');
-    request?.streamCallbacks?.onInputDispatch?.({
-      backend: 'codex',
-      sessionId: 'fixture-session',
-      inputId: nativeInputId,
-    });
-    request?.streamCallbacks?.onAccepted?.({
-      backend: 'codex',
-      sessionId: 'fixture-session',
-      turnId: `turn-${nativeInputId}`,
-    });
-    return result;
-  });
+  const answer = vi.fn((_turn: FixtureTurn) => result.response);
   const options = {
     backend: 'codex' as const,
     model: 'fixture-model',
@@ -71,7 +57,7 @@ async function setup() {
     scopes: [],
     timeout: 1000,
     maxTurns: 10,
-    nativeSession: { stop: async () => {}, runTurn },
+    createAgent: () => fixtureModel('codex', answer),
     deliveryReady: () => ready,
     onOwnerResult: async (_row: MailboxRow, answer: NativeTurnResult) => {
       delivered.push(answer.response);
@@ -90,9 +76,7 @@ async function setup() {
   owners.push(owner);
   // Turns other than the record orders a delta leaves behind.
   const inputTurns = () =>
-    runTurn.mock.calls.filter(
-      ([content]) => !(content[0]?.type === 'text' && content[0].text?.includes('[delta_record]'))
-    ).length;
+    answer.mock.calls.filter(([{ text }]) => !text.includes('[delta_record]')).length;
   return {
     inputTurns,
     get owner() {
@@ -101,7 +85,7 @@ async function setup() {
     delivered,
     failures,
     uncertain,
-    runTurn,
+    answer,
     restart: async () => {
       await owner.stop();
       owner = await createOwnerRuntime(options);
@@ -140,7 +124,7 @@ describe('owner input recovery', () => {
         stimulusId: 'input',
         status: 'claimed',
       });
-      expect(ctx.runTurn).not.toHaveBeenCalled();
+      expect(ctx.answer).not.toHaveBeenCalled();
 
       await ctx.restart();
 
@@ -220,7 +204,7 @@ describe('owner input recovery', () => {
       expect(ctx.owner.intake.isPending!('input')).toBe(false);
       expect(ctx.failures).toHaveLength(1);
       expect(ctx.uncertain).toHaveLength(1);
-      expect(ctx.runTurn).not.toHaveBeenCalled();
+      expect(ctx.answer).not.toHaveBeenCalled();
     }
   );
 });

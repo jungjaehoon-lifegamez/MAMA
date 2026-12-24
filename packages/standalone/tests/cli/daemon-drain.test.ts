@@ -4,7 +4,6 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPrincipalRepository } from '@jungjaehoon/mama-core';
-import type { IModelRunner } from '@jungjaehoon/mama-core/runtime/drivers/types';
 import { runStop } from '../../src/cli/commands/control.js';
 import { bootDaemon, type DaemonHandle } from '../../src/cli/commands/daemon.js';
 import {
@@ -19,8 +18,8 @@ import {
   type UpdateJournal,
 } from '../../src/cli/runtime/update-journal.js';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
-import { createNativeSession } from '../../src/runtime/native-session.js';
 import { createOwnerRuntime } from '../../src/runtime/owner-runtime.js';
+import { fixtureModel, type FixtureTurn } from '../helpers/fixture-model.js';
 
 const transport = vi.hoisted(() => ({
   setMyCommands: vi.fn(async () => true),
@@ -87,6 +86,13 @@ async function boot(
   const logs: string[] = [];
   let runtime!: Awaited<ReturnType<typeof createOwnerRuntime>>;
   const turns: Array<{ text: string; answer: () => void; fail: (error: Error) => void }> = [];
+  const answerTurn = async ({ text }: FixtureTurn) => {
+    const index = turns.length + 1;
+    await new Promise<void>((answer, fail) => {
+      turns.push({ text, answer: () => answer(), fail });
+    });
+    return `Answer ${index}`;
+  };
   const config: NonNullable<Parameters<typeof bootDaemon>[0]['config']> = {
     version: 1,
     agent: {
@@ -113,46 +119,7 @@ async function boot(
         runtime = await createOwnerRuntime({
           ...ownerOptions,
           embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-          createSession: (sessionOptions) => {
-            const model: IModelRunner = {
-              backendType: 'codex',
-              reportsModelRuns: true,
-              supportsNativeSubagents: true,
-              prompt: async (content, callbacks, request) => {
-                const index = turns.length + 1;
-                callbacks?.onInputDispatch?.({
-                  backend: 'codex',
-                  sessionId: 'fixture-session',
-                  inputId: request!.nativeInputId!,
-                });
-                callbacks?.onAccepted?.({
-                  backend: 'codex',
-                  sessionId: 'fixture-session',
-                  turnId: `fixture-turn-${index}`,
-                });
-                await new Promise<void>((answer, fail) => {
-                  turns.push({ text: JSON.stringify(content), answer: () => answer(), fail });
-                });
-                return {
-                  response: `Answer ${index}`,
-                  session_id: 'fixture-session',
-                  usage: { input_tokens: 1, output_tokens: 1 },
-                };
-              },
-              resetSession: async () => {},
-              setSessionId: () => {},
-              setSystemPrompt: () => {},
-              isHealthy: () => true,
-              getMetrics: () => ({
-                requestCount: 0,
-                failureCount: 0,
-                avgLatencyMs: 0,
-                lastRequestAt: null,
-              }),
-              stop: async () => {},
-            };
-            return createNativeSession({ ...sessionOptions, createAgent: () => model });
-          },
+          createAgent: () => fixtureModel('codex', answerTurn),
         });
         return runtime;
       },

@@ -16,14 +16,14 @@ import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { buildMAMACodexAppServerConfig } from '@jungjaehoon/mama-core/runtime/drivers/codex-home';
-import type { IModelRunner } from '@jungjaehoon/mama-core/runtime/drivers/types';
 import { createOwnerRuntime } from '../../src/runtime/owner-runtime.js';
-import { createNativeSession, type NativeDriverOptions } from '../../src/runtime/native-session.js';
+import type { NativeDriverOptions } from '../../src/runtime/native-session.js';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
 import {
   claudeOwnerAllowedTools,
   claudeOwnerDisallowedTools,
 } from '../../src/agent/claude-native-tool-policy.js';
+import { fixtureModel } from '../helpers/fixture-model.js';
 
 const ipc = createRequire(import.meta.url)('@jungjaehoon/mama-core/client/ipc');
 const roots: string[] = [];
@@ -91,28 +91,10 @@ it.each([
       timeout: 1000,
       attachmentPorts: { downloadsDir: downloads },
       embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-      createSession: (options) =>
-        createNativeSession({
-          ...options,
-          createAgent: (generated) => {
-            driver = generated;
-            return {
-              backendType: backend,
-              supportsNativeSubagents: true,
-              prompt: async () => ({ response: 'fixture', session_id: 'fixture' }),
-              setSessionId: () => {},
-              setSystemPrompt: () => {},
-              stop: async () => {},
-              isHealthy: () => true,
-              getMetrics: () => ({
-                requestCount: 0,
-                failureCount: 0,
-                avgLatencyMs: 0,
-                lastRequestAt: null,
-              }),
-            } as IModelRunner;
-          },
-        }),
+      createAgent: (generated) => {
+        driver = generated;
+        return fixtureModel(backend);
+      },
     });
     try {
       const expected = [

@@ -110,7 +110,7 @@ export function startOverText(
   target: ConversationTarget,
   owner: boolean
 ): string {
-  // A member's own conversation is reset with their group conversations (member-session.ts);
+  // A member's own conversation is reset with their group conversations (conversations.ts);
   // an owner's group messages go to the common session instead, which this does not reset.
   const memberDm = target.kind === 'member' && target.room === undefined;
   if (result === 'busy')

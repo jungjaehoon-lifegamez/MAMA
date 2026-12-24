@@ -1078,7 +1078,7 @@ it.each(['created', 'rewritten', 'omitted_rewritten'] as const)(
 it('retires before snapshot and export, includes retirement writes, and queues unserved intake', async () => {
   const f = await setup();
   const intake = f.runtime.memberIntake(f.member);
-  const native = f.natives.get(f.member)!;
+  const native = f.conversation(f.member);
   const reset = native.resetSession.bind(native);
   const stop = native.stop.bind(native);
   const order: string[] = [];
@@ -1554,7 +1554,7 @@ it.each(['resetSession', 'stop'] as const)(
       unserve(id);
       if (id === f.member && !injected) {
         injected = true;
-        vi.spyOn(f.natives.get(f.member)!, method).mockRejectedValueOnce(
+        vi.spyOn(f.conversation(f.member), method).mockRejectedValueOnce(
           new Error('fixture retirement failed')
         );
       }
@@ -2008,8 +2008,8 @@ it('exports only transcripts/history/journal from managed directories, including
 
 it('schedules export until settlement and runs it ahead of waiting member turns on the chain', async () => {
   const f = await setup();
-  const reset = vi.spyOn(f.natives.get(f.member)!, 'resetSession');
-  const stop = vi.spyOn(f.natives.get(f.member)!, 'stop');
+  const reset = vi.spyOn(f.conversation(f.member), 'resetSession');
+  const stop = vi.spyOn(f.conversation(f.member), 'stop');
   let complete!: () => void;
   f.holdMemberCompletion(
     new Promise<void>((r) => {

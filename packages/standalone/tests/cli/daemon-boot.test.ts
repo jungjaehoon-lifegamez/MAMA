@@ -29,6 +29,7 @@ import {
   createSecurityEventRecorder,
   type SecurityEventOptions,
 } from '../../src/api/security-events.js';
+import { fixtureModel } from '../helpers/fixture-model.js';
 
 const roots: string[] = [];
 
@@ -535,17 +536,17 @@ describe('daemon bootstrap', () => {
           createOwnerRuntime({
             ...options,
             embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-            nativeSession: {
-              stop: async () => {},
-              callAction: (call, caller) =>
-                daemon.owner.surface.hostToolCall(call.action, call.input, call.operationId!, {
-                  session: { gatewayCallId: caller.tool_use_id },
-                }),
-            },
+            createAgent: () => fixtureModel('claude'),
           }),
         createViewerServer: () => viewerDouble([]) as never,
       },
     });
+    vi.spyOn(daemon.owner.conversations.open({ kind: 'common' }), 'callAction').mockImplementation(
+      (call, caller) =>
+        daemon.owner.surface.hostToolCall(call.action, call.input, call.operationId!, {
+          session: { gatewayCallId: caller.tool_use_id },
+        })
+    );
     let mcp: ReturnType<typeof actionMcpSession> | undefined;
     try {
       const credential = readFileSync(daemon.paths.credentialPath, 'utf8').trim();

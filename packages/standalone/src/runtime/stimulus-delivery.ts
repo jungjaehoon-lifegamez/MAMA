@@ -10,7 +10,7 @@ import {
   type NoticeRef,
   type PersonalNoticeStore,
 } from './personal-notices.js';
-import { createSerialTurnChain } from './principal-sessions.js';
+import { createSerialTurnChain, type SerialTurnChain } from './turn-chain.js';
 import { conversationKey, OWNER_REPLAY_SESSION_KEY, personalRunKey } from './conversation-key.js';
 import { wrapUntrustedContent } from '../utils/untrusted-content.js';
 import { createHash } from 'node:crypto';
@@ -107,7 +107,7 @@ export interface RecordOrderPort {
 
 export interface StimulusDeliveryOptions {
   backend: OwnerRuntimeBackend;
-  turnChain?: ReturnType<typeof createSerialTurnChain>;
+  turnChain?: SerialTurnChain;
   personalJobs?: PersonalJobStore;
   personalNotices?: PersonalNoticeStore;
   /** Re-read each candidate under current access, on the recipient's turn chain only. */

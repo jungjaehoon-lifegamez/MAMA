@@ -7,7 +7,7 @@ import { Mailbox } from '@jungjaehoon/mama-core/runtime/mailbox';
 import { TelegramGateway } from '../../src/gateways/telegram.js';
 import { TelegramMessageLedger } from '../../src/gateways/telegram-message-ledger.js';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
-import { createPrincipalSessions } from '../../src/runtime/principal-sessions.js';
+import { createTurnChains } from '../../src/runtime/turn-chain.js';
 import { memberPaths } from '../../src/runtime/member-paths.js';
 import { createStimulusIntake } from '../../src/runtime/stimulus-delivery.js';
 import { RawStore } from '../../src/storage/source-archive.js';
@@ -251,7 +251,7 @@ describe('P10.1 Telegram person routing', () => {
     await gateway.stop();
     let served!: () => void;
     const serving = new Promise<void>((resolve) => (served = resolve));
-    const sessions = createPrincipalSessions(common);
+    const sessions = createTurnChains(common);
     const longTurn = sessions.turnChain(second)(() => serving);
     let isServed = false;
     gateway = createGateway((id) =>

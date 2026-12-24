@@ -4,12 +4,11 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPrincipalRepository } from '@jungjaehoon/mama-core';
-import type { IModelRunner } from '@jungjaehoon/mama-core/runtime/drivers/types';
 import { bootDaemon, type DaemonHandle } from '../../src/cli/commands/daemon.js';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
-import { createNativeSession } from '../../src/runtime/native-session.js';
 import { createOwnerRuntime } from '../../src/runtime/owner-runtime.js';
 import { OwnerMessageLedger } from '../../src/gateways/telegram-message-ledger.js';
+import { fixtureModel } from '../helpers/fixture-model.js';
 
 const transport = vi.hoisted(() => ({
   setMyCommands: vi.fn(async () => true),
@@ -112,46 +111,14 @@ async function boot(
           ...options,
           deliveryReady: () => ready && (options.deliveryReady?.() ?? true),
           embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-          createSession: (sessionOptions) => {
-            const model: IModelRunner = {
-              backendType: 'codex',
-              reportsModelRuns: true,
-              supportsNativeSubagents: true,
-              prompt: async (_content, callbacks, request) => {
-                modelCalls += 1;
-                callbacks?.onInputDispatch?.({
-                  backend: 'codex',
-                  sessionId: 'fixture-session',
-                  inputId: request!.nativeInputId!,
-                });
-                callbacks?.onAccepted?.({
-                  backend: 'codex',
-                  sessionId: 'fixture-session',
-                  turnId: `fixture-turn-${modelCalls}`,
-                });
-                if (suspendDuringTurn)
-                  createPrincipalRepository(runtime.database.adapter).suspend(person, 4);
-                if (failModel) throw new Error('fixture model transport failed after acceptance');
-                return {
-                  response: 'Next personal answer',
-                  session_id: 'fixture-session',
-                  usage: { input_tokens: 1, output_tokens: 1 },
-                };
-              },
-              resetSession: async () => {},
-              setSessionId: () => {},
-              setSystemPrompt: () => {},
-              isHealthy: () => true,
-              getMetrics: () => ({
-                requestCount: 0,
-                failureCount: 0,
-                avgLatencyMs: 0,
-                lastRequestAt: null,
-              }),
-              stop: async () => {},
-            };
-            return createNativeSession({ ...sessionOptions, createAgent: () => model });
-          },
+          createAgent: () =>
+            fixtureModel('codex', () => {
+              modelCalls += 1;
+              if (suspendDuringTurn)
+                createPrincipalRepository(runtime.database.adapter).suspend(person, 4);
+              if (failModel) throw new Error('fixture model transport failed after acceptance');
+              return 'Next personal answer';
+            }),
         });
         return runtime;
       },

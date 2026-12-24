@@ -159,7 +159,7 @@ it.each(['codex', 'claude'] as const)(
     });
     const nextDm = f.message(f.member, 'fixture next personal request');
     await f.settled(nextDm, f.member);
-    await f.natives.get(f.member)!.resetSession(`member:${f.member}:runtime`);
+    await f.conversation(f.member).resetSession(`member:${f.member}:runtime`);
     await f.settled(f.message(f.member, 'fixture fresh personal session'), f.member);
     expect(JSON.parse(f.turns.at(-1)!.prompt) as string).toContain(
       `person · from Fixture second owner (${f.member}, owner): fixture personal request`

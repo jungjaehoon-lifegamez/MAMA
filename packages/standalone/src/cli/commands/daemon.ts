@@ -23,8 +23,8 @@ import {
   stimulusFailureReason,
   type StimulusIntake,
 } from '../../runtime/stimulus-delivery.js';
+import { countInputsNotDone } from '../../runtime/waiting-input.js';
 import {
-  countInputsNotDone,
   createOwnerRuntime,
   type OwnerRuntime,
   type OwnerRuntimeOptions,

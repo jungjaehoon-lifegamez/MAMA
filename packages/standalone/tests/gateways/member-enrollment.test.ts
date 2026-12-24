@@ -12,7 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createPrincipalSessions } from '../../src/runtime/principal-sessions.js';
+import { createTurnChains } from '../../src/runtime/turn-chain.js';
 import {
   createCatalog,
   createDispatcher,
@@ -30,6 +30,7 @@ import { createOwnerRuntime, type OwnerRuntimeOptions } from '../../src/runtime/
 import { ChatSources } from '../../src/storage/chat-sources.js';
 import { RawStore } from '../../src/storage/source-archive.js';
 import { resolvePrincipalAccess } from '../../src/runtime/principal-access.js';
+import { fixtureModel } from '../helpers/fixture-model.js';
 
 const transport = vi.hoisted(() => ({
   send: vi.fn().mockResolvedValue({ message_id: 1 }),
@@ -127,7 +128,7 @@ async function fixture() {
       requestSelection: (ref, callerDm, name) =>
         gateway.requestMemberEnrollment(ref, callerDm, name),
     },
-    memberDirectoryChange: createPrincipalSessions('common').exclusive,
+    memberDirectoryChange: createTurnChains('common').exclusive,
   });
   complete = surface.completeMemberEnrollment;
   let memberIntake = (principalId: string) => ({
@@ -226,12 +227,7 @@ async function fixture() {
       maxTurns: 5,
       timeout: 1000,
       embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-      createSession: () =>
-        ({
-          stop: async () => {},
-          resetSession: async () => {},
-          runTurn: async () => ({ response: 'fixture answer', modelRunId: null }),
-        }) as never,
+      createAgent: () => fixtureModel('codex'),
       ...extra,
     });
     cleanup.push(() => runtime.stop());
@@ -625,15 +621,12 @@ describe('P10.3 enrollment from owner-role DMs', () => {
       release = resolve;
     });
     const runtime = await f.boot({
-      createSession: () =>
-        ({
-          stop: async () => {},
-          runTurn: async () => {
-            started = true;
-            await gate;
-            return { response: 'fixture', modelRunId: null };
-          },
-        }) as never,
+      createAgent: () =>
+        fixtureModel('codex', async () => {
+          started = true;
+          await gate;
+          return 'fixture';
+        }),
     });
     const ref = await f.message({ text: 'fixture request' });
     await vi.waitFor(() => expect(started).toBe(true));
@@ -664,10 +657,10 @@ describe('P10.3 enrollment from owner-role DMs', () => {
     let fail = true;
     const runtime = await f.boot({
       deliveryReady: () => false,
-      createSession: (input) => {
-        if (input.principal && input.principal.principalId !== f.owner && fail)
+      createAgent: (_driver, target) => {
+        if (target.kind === 'member' && target.principalId !== f.owner && fail)
           throw new Error('fixture activation failure');
-        return { stop: async () => {} } as never;
+        return fixtureModel('codex');
       },
     });
     const ref = await f.message({ text: 'fixture request' });
@@ -712,7 +705,7 @@ describe('host enrollment factory kept for owner DM administration', () => {
       ownerAccess: () => ownerAccess,
       isOwnerMessageTurn: () => true,
       ports: { memberRoot: f.root, requestSelection: async () => {} },
-      directoryChange: createPrincipalSessions('common').exclusive,
+      directoryChange: createTurnChains('common').exclusive,
     });
     const dispatch = createDispatcher(createCatalog([enrollment.registration]));
     return () =>

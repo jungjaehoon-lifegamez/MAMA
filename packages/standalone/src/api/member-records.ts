@@ -15,7 +15,7 @@ import type { RawStore } from '../storage/source-archive.js';
 import { PERSONAL_SOURCE_KINDS, personalConnectorName } from '../runtime/personal-source-store.js';
 import { outboundLedgerKey, type OwnerMessageLedger } from '../gateways/telegram-message-ledger.js';
 import type { OwnerHostExchangeInput } from '../gateways/turn-contract.js';
-import type { createSerialTurnChain } from '../runtime/principal-sessions.js';
+import type { SerialTurnChain } from '../runtime/turn-chain.js';
 import type { TelegramFileSender } from './file-delivery.js';
 import {
   buildMemberExport,
@@ -35,7 +35,7 @@ export interface MemberRecordsPorts {
   ledger(): OwnerMessageLedger | undefined;
   telegram(): MemberRecordsTelegram | undefined;
   access(id: string): JudgmentAccess;
-  turnChain(id: string): ReturnType<typeof createSerialTurnChain>;
+  turnChain(id: string): SerialTurnChain;
   retire(id: string): Promise<void>;
   serve(id: string): void;
   isStopping(): boolean;

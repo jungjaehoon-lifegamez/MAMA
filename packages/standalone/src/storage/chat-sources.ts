@@ -219,6 +219,16 @@ export class ChatSources {
     ).map(({ at, owner, reply }) => ({ at, owner, reply }));
   }
 
+  hasReply(messageRef: string): boolean {
+    return (
+      this.adapter
+        .prepare(
+          "SELECT 1 FROM connector_event_index WHERE source_connector='chat' AND source_entity_id=? AND memory_scope_id=?"
+        )
+        .get(`${messageRef}:reply`, this.principalId) !== undefined
+    );
+  }
+
   recentExchanges(currentMessageRef: string): SessionStartExchange[] {
     return this.readExchanges(
       'AND m.source_id != ? AND r.source_id IS NOT NULL',

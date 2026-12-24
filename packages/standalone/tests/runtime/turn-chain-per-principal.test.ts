@@ -64,7 +64,7 @@ it('holds a new DM while an exclusive set-aside runs and then refreshes archive 
   await f.runtime.serveMember(other);
   const stopping = gate();
   const entered = gate();
-  const native = f.natives.get(f.member)!;
+  const native = f.conversation(f.member);
   const stop = native.stop.bind(native);
   vi.spyOn(native, 'stop').mockImplementationOnce(async () => {
     entered.release();
@@ -591,7 +591,7 @@ it('replays a resume after activation but before its receipt without resetting t
       .get(`host:management:${job.stimulus_id}:reply`)
   ).toBeUndefined();
   await f.restart();
-  const stop = vi.spyOn(f.natives.get(f.member)!, 'stop');
+  const stop = vi.spyOn(f.conversation(f.member), 'stop');
   await vi.waitFor(() =>
     expect(
       f.runtime.runtime.mailbox!.inputStatus(job.id),

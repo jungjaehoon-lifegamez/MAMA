@@ -4,13 +4,12 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createPrincipalRepository } from '@jungjaehoon/mama-core';
-import type { IModelRunner } from '@jungjaehoon/mama-core/runtime/drivers/types';
 import { bootDaemon, type DaemonHandle } from '../../src/cli/commands/daemon.js';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
 import { createOwnerRuntime, type OwnerRuntimeOptions } from '../../src/runtime/owner-runtime.js';
-import { createNativeSession } from '../../src/runtime/native-session.js';
 import { TelegramGateway, type TelegramGatewayOptions } from '../../src/gateways/telegram.js';
 import type { MemberConnectionEvent, OutboundAttemptEvent } from '../../src/api/security-events.js';
+import { fixtureModel } from '../helpers/fixture-model.js';
 
 const transport = vi.hoisted(() => ({
   setMyCommands: vi.fn(async () => true),
@@ -100,7 +99,6 @@ async function boot() {
   let runtime!: Awaited<ReturnType<typeof createOwnerRuntime>>;
   let report!: NonNullable<OwnerRuntimeOptions['outboundAttempts']>;
   let fetchUrl: string | undefined;
-  let call = 0;
   let gatewayOptions: TelegramGatewayOptions | undefined;
   const daemon = await bootDaemon({
     home,
@@ -131,48 +129,15 @@ async function boot() {
         runtime = await createOwnerRuntime({
           ...options,
           embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-          createSession: (sessionOptions) => {
-            const model: IModelRunner = {
-              backendType: 'claude',
-              reportsModelRuns: true,
-              supportsNativeSubagents: true,
-              prompt: async (_content, callbacks, request) => {
-                const sessionId = `fixture-session-${++call}`;
-                callbacks?.onInputDispatch?.({
-                  backend: 'claude',
-                  sessionId,
-                  inputId: request!.nativeInputId!,
+          createAgent: () =>
+            fixtureModel('claude', ({ callbacks, index }) => {
+              if (fetchUrl)
+                callbacks?.onToolUse?.('WebFetch', {
+                  url: fetchUrl,
+                  nativeToolUseId: `fetch-${index}`,
                 });
-                callbacks?.onAccepted?.({
-                  backend: 'claude',
-                  sessionId,
-                  inputId: request!.nativeInputId!,
-                });
-                if (fetchUrl)
-                  callbacks?.onToolUse?.('WebFetch', {
-                    url: fetchUrl,
-                    nativeToolUseId: `fetch-${call}`,
-                  });
-                return {
-                  response: 'fixture answer',
-                  session_id: sessionId,
-                  usage: { input_tokens: 1, output_tokens: 1 },
-                };
-              },
-              resetSession: async () => {},
-              setSessionId: () => {},
-              setSystemPrompt: () => {},
-              isHealthy: () => true,
-              getMetrics: () => ({
-                requestCount: 0,
-                failureCount: 0,
-                avgLatencyMs: 0,
-                lastRequestAt: null,
-              }),
-              stop: async () => {},
-            };
-            return createNativeSession({ ...sessionOptions, createAgent: () => model });
-          },
+              return 'fixture answer';
+            }),
         });
         return runtime;
       },

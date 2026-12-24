@@ -45,6 +45,11 @@ export function roomChannel(access: JudgmentAccess): string | undefined {
   return (access as JudgmentAccess & { roomChannel?: string }).roomChannel;
 }
 
+/** The agent a person's conversations act as. */
+export function memberAgentId(principalId: string): string {
+  return `member-agent:${principalId}`;
+}
+
 /** Registry-backed authority for future member turns; admission is wired separately. */
 export function resolvePrincipalAccess(
   principalId: string,

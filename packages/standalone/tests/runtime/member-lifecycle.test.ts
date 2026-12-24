@@ -258,7 +258,7 @@ it.each(['codex', 'claude'] as const)(
         defaultScopes: [{ kind: 'user', id: f.member }],
       },
     });
-    expect(f.natives.get(f.member)!.sessionKey).toBe(`member:${f.member}:runtime`);
+    expect(f.conversation(f.member).sessionKey).toBe(`member:${f.member}:runtime`);
     expect(f.drivers.get(f.member)!.workspaceDir).toBe(memberPaths(f.root, f.member).workspaceDir);
     if (backend === 'codex') expect(f.drivers.get(f.member)!.webSearch).toBe(true);
     else {

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Mailbox } from '@jungjaehoon/mama-core/runtime/mailbox';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
-import { countInputsNotDone, hasWaitingInput } from '../../src/runtime/owner-runtime.js';
+import { countInputsNotDone, hasWaitingInput } from '../../src/runtime/waiting-input.js';
 
 const roots: string[] = [];
 afterEach(() => {

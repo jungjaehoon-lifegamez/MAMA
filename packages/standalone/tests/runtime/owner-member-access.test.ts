@@ -17,7 +17,7 @@ import { RawStore } from '../../src/storage/source-archive.js';
 import { createStoredSourceReader } from '../../src/api/stored-source-reader.js';
 import { createReportStore } from '../../src/api/report-handler.js';
 import { fixture } from '../helpers/member-runtime.js';
-import { createPrincipalSessions } from '../../src/runtime/principal-sessions.js';
+import { createTurnChains } from '../../src/runtime/turn-chain.js';
 
 const COMMON = 'common-fixture';
 const OWN_DM = 'fixture-person-dm';
@@ -85,13 +85,13 @@ describe('P10.1 owner authority in a personal member DM', () => {
       helpTopics: { sources: 'Fixture source procedure.' },
       attachmentPorts: { telegram: () => null, discord: () => null, slack: () => null },
       memberLifecycle: {
-        turnChain: createPrincipalSessions(COMMON).turnChain,
+        turnChain: createTurnChains(COMMON).turnChain,
         resetSession: async () => {},
         retire: async () => {},
         resume: async () => {},
         cancelQueued: () => 0,
       },
-      memberDirectoryChange: createPrincipalSessions(COMMON).exclusive,
+      memberDirectoryChange: createTurnChains(COMMON).exclusive,
     });
     const chats = [
       [person, OWN_DM],
@@ -490,9 +490,8 @@ describe('owner rules reach the personal DM session', () => {
       }
       expect(f.drivers.get(f.member)!.deniedReadPaths).toContain(join(f.home, 'owner-policy.md'));
       expect(
-        f.natives
-          .get(f.member)!
-          .hostToolDefinitions()
+        f.runtime.surface
+          .hostToolDefinitions(f.conversation(f.member).access())
           .map((tool) => tool.name)
       ).not.toContain('manage.policy.update');
       if (backend === 'claude') {

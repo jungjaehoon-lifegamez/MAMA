@@ -11,9 +11,9 @@ import {
 import type { ActionIpcServerOptions } from '@jungjaehoon/mama-core/client/ipc';
 import { OwnerMessageLedger } from '../../src/gateways/telegram-message-ledger.js';
 import type { IModelRunner } from '@jungjaehoon/mama-core/runtime/drivers/types';
-import { SessionPool } from '@jungjaehoon/mama-core/runtime/session-pool';
+import { SessionPool, setSessionPool } from '@jungjaehoon/mama-core/runtime/session-pool';
 import { createOwnerRuntime, type OwnerRuntimeOptions } from '../../src/runtime/owner-runtime.js';
-import { createNativeSession, type NativeDriverOptions } from '../../src/runtime/native-session.js';
+import type { NativeDriverOptions } from '../../src/runtime/native-session.js';
 import type { SourceDelta } from '../../src/connectors/framework/polling-scheduler.js';
 import { sourceDeltaStimulusId } from '../../src/runtime/stimulus-delivery.js';
 import Database from '../../src/storage-sqlite.js';
@@ -108,7 +108,7 @@ export async function fixture(
   }
   await seed.close();
   const pool = new SessionPool();
-  const natives = new Map<string, ReturnType<typeof createNativeSession>>();
+  setSessionPool(pool);
   const drivers = new Map<string, NativeDriverOptions>();
   const turns: Array<{
     principal: string;
@@ -121,6 +121,7 @@ export async function fixture(
     access: JudgmentAccess;
   }> = [];
   const reviews: string[] = [];
+  const lessonFailures: string[] = [];
   const stopped: string[] = [];
   let pendingAction: { action: string; input: unknown } | undefined;
   let actionResult: ActionResult | undefined;
@@ -166,6 +167,7 @@ export async function fixture(
     messageLedger: () => ledger,
     memberRecordsTelegram: () => telegram,
     onStimulusFailed,
+    onLessonSearchFailed: (reason) => lessonFailures.push(reason),
     timeout: 1_000,
     maxTurns: 10,
     embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
@@ -174,8 +176,9 @@ export async function fixture(
     memberEnrollment: {
       requestSelection: async () => {},
     },
-    createSession: (options) => {
-      const principal = options.principal?.principalId ?? 'owner';
+    createAgent: (driver, target) => {
+      const principal = target.kind === 'member' ? target.principalId : 'owner';
+      drivers.set(principal, driver);
       let session: string | undefined;
       let fresh = true;
       let activeFingerprint: string | undefined;
@@ -234,10 +237,12 @@ export async function fixture(
               const parsed = JSON.parse(result.content);
               return parsed.success ? { status: 'completed', data: parsed.data } : parsed;
             }
-            return native.callAction(
-              { action, input, operationId },
-              { session_id: session!, tool_use_id: operationId }
-            );
+            return runtime.conversations
+              .running(principal)
+              .callAction(
+                { action, input, operationId },
+                { session_id: session!, tool_use_id: operationId }
+              );
           };
           const ref = (opts?.toolExecutionContext as { sourceMessageRef: string }).sourceMessageRef;
           const commonAction = commonActions.get(ref);
@@ -307,16 +312,7 @@ export async function fixture(
           stopped.push(principal);
         },
       };
-      const native = createNativeSession({
-        ...options,
-        sessionPool: pool,
-        createAgent: (driver) => {
-          drivers.set(principal, driver);
-          return model;
-        },
-      });
-      natives.set(principal, native);
-      return native;
+      return model;
     },
   };
   runtime = await createOwnerRuntime(runtimeOptions);
@@ -458,7 +454,11 @@ export async function fixture(
     get ledger() {
       return ledger;
     },
-    natives,
+    /** A person's own conversation, or the common one. */
+    conversation: (principal: string) =>
+      runtime.conversations.open(
+        principal === 'owner' ? { kind: 'common' } : { kind: 'member', principalId: principal }
+      ),
     drivers,
     actDelta: async (action: string, input: unknown, delta: SourceDelta) => {
       actionResult = undefined;
@@ -508,6 +508,7 @@ export async function fixture(
     root,
     turns,
     reviews,
+    lessonFailures,
     stopped,
     reads,
     message,

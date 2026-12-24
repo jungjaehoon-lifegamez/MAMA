@@ -5,14 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPrincipalRepository } from '@jungjaehoon/mama-core';
-import type { ContentBlock } from '@jungjaehoon/mama-core/runtime/drivers/types';
-import type { NativeSessionRequest } from '../../src/runtime/native-session.js';
 import { bootDaemon } from '../../src/cli/commands/daemon.js';
 import { TelegramGateway } from '../../src/gateways/telegram.js';
 import { createOwnerRuntime } from '../../src/runtime/owner-runtime.js';
 import { memberClaudeTmpDir } from '../../src/runtime/member-paths.js';
 import { openCoreDatabase } from '../../src/runtime/core-db.js';
 import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
+import { fixtureModel } from '../helpers/fixture-model.js';
 
 const transport = vi.hoisted(() => ({
   send: vi.fn(),
@@ -64,6 +63,7 @@ async function fixture(recordFails = false, enrollmentEnabled = false) {
   roots.push(home, memberRoot);
   vi.stubEnv('HOME', home);
   vi.stubEnv('MAMA_DB_PATH', join(home, 'state.db'));
+  vi.stubEnv('MAMA_FORCE_TIER_3', 'true');
   transport.send.mockReset().mockResolvedValue({ message_id: 1 });
   const ipc = createRequire(import.meta.url)('@jungjaehoon/mama-core/client/ipc');
   vi.spyOn(ipc, 'createActionIpcServer').mockResolvedValue({ close: async () => {} });
@@ -78,7 +78,7 @@ async function fixture(recordFails = false, enrollmentEnabled = false) {
   });
   repository.grantRole({ principalId: person, role: 'owner', now: 3 });
   await seed.close();
-  const turns: Array<{ principal: string; content: ContentBlock[] }> = [];
+  const turns: Array<{ principal: string; text: string }> = [];
   const runtime = await createOwnerRuntime({
     backend: 'codex',
     model: 'fixture',
@@ -96,42 +96,15 @@ async function fixture(recordFails = false, enrollmentEnabled = false) {
     ...(enrollmentEnabled ? { memberEnrollment: { requestSelection: async () => {} } } : {}),
     maxTurns: 5,
     timeout: 1000,
-    lessons: async () => [],
     embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-    createSession: (input) =>
-      ({
-        stop: async () => {},
-        resetSession: async () => {},
-        runTurn: async (content: ContentBlock[], request: NativeSessionRequest) => {
-          turns.push({
-            principal: input.principal?.principalId ?? 'common',
-            content:
-              (await request.prepareSessionContent?.({
-                sessionId: 'fixture-session',
-                isNewSession: true,
-              })) ?? content,
-          });
-          request.streamCallbacks?.onInputDispatch?.({
-            backend: 'codex',
-            sessionId: 'fixture-session',
-            inputId: request.nativeInputId!,
-          });
-          request.streamCallbacks?.onAccepted?.({
-            backend: 'codex',
-            sessionId: 'fixture-session',
-            turnId: `fixture-turn-${turns.length}`,
-          });
-          return {
-            response: 'fixture answer',
-            turns: 1,
-            history: [],
-            totalUsage: { input_tokens: 0, output_tokens: 0 },
-            stopReason: 'end_turn',
-            modelRunId: null,
-            modelRunProvenance: 'backend_no_run',
-          };
-        },
-      }) as never,
+    createAgent: (_driver, target) =>
+      fixtureModel('codex', ({ text }) => {
+        turns.push({
+          principal: target.kind === 'member' ? target.principalId : 'common',
+          text,
+        });
+        return 'fixture answer';
+      }),
     onMemberResult: (row, result) =>
       runtime.memberIntake(row.principalId).recordOwnerReply({
         messageRef: row.stimulusId,
@@ -367,11 +340,15 @@ describe('enrollment host receipts remain in the requesting DM and the common re
       expect(rows.every((row) => row.memory_scope_id === f.person)).toBe(true);
       expect(rows.find((row) => row.source_id === ref)?.author).toBe(f.person);
       expect(JSON.stringify(rows)).not.toContain(String(selectedId));
+      // Only a new session is told of the exchange.
+      expect(await f.runtime.startOver({ kind: 'member', principalId: f.person })).toBe(
+        'started_over'
+      );
       const next = await f.message({ text: 'fixture next personal question' });
       await f.settled(next);
       expect(f.turns.at(-1)!.principal).toBe(f.person);
-      expect(JSON.stringify(f.turns.at(-1)!.content)).toContain(selectionText);
-      expect(JSON.stringify(f.turns.at(-1)!.content)).toContain(text);
+      expect(f.turns.at(-1)!.text).toContain(selectionText);
+      expect(f.turns.at(-1)!.text).toContain(text);
       expect(
         f.runtime.database.adapter
           .prepare(
@@ -399,9 +376,12 @@ describe('enrollment host receipts remain in the requesting DM and the common re
       )
       .get(`telegram:${ownerId}:2:reply`) as { metadata_json: string };
     expect(JSON.parse(row.metadata_json)).toMatchObject({ deliveryVerified: false });
+    expect(await f.runtime.startOver({ kind: 'member', principalId: f.person })).toBe(
+      'started_over'
+    );
     const next = await f.message({ text: 'fixture next personal question' });
     await f.settled(next);
-    expect(JSON.stringify(f.turns.at(-1)!.content)).not.toContain(selectionText);
+    expect(f.turns.at(-1)!.text).not.toContain(selectionText);
   });
 
   it('reports a record failure without replacing the delivered refusal or send error', async () => {

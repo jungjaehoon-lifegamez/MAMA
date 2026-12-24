@@ -7,6 +7,7 @@ import { bootDaemon, type DaemonHandle } from '../../src/cli/commands/daemon.js'
 import { createOwnerRuntime, type OwnerRuntimeOptions } from '../../src/runtime/owner-runtime.js';
 import { parseConfig } from '../../src/runtime/config.js';
 import { createReportScheduler, type ReportScheduler } from '../../src/runtime/report-scheduler.js';
+import { fixtureModel } from '../helpers/fixture-model.js';
 
 const telegram = vi.hoisted(() => ({
   sendMessage: vi.fn(),
@@ -85,38 +86,19 @@ async function boot(
         const runtimeOptions: OwnerRuntimeOptions = {
           ...options,
           embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-          nativeSession: {
-            stop: async () => {
-              order.push('owner:stop');
-            },
-            runTurn: async (content, request) => {
-              content =
-                (await request?.prepareSessionContent?.({
-                  isNewSession: false,
-                  sessionId: 'fixture-session',
-                })) ?? content;
-              prompts.push(JSON.stringify(content));
-              request?.streamCallbacks?.onInputDispatch?.({
-                backend: 'codex',
-                sessionId: 'fixture-session',
-                inputId: request.nativeInputId!,
-              });
-              request?.streamCallbacks?.onAccepted?.({
-                backend: 'codex',
-                sessionId: 'fixture-session',
-                turnId: `turn-${prompts.length}`,
-              });
-              return {
-                response,
-                turns: 1,
-                history: [],
-                totalUsage: { input_tokens: 0, output_tokens: 0 },
-                stopReason: 'end_turn',
-                modelRunId: `run:scheduled:${prompts.length}`,
-                modelRunProvenance: 'available',
-              };
-            },
-          },
+          createAgent: () =>
+            fixtureModel(
+              'codex',
+              ({ text }) => {
+                prompts.push(text);
+                return response;
+              },
+              {
+                stop: async () => {
+                  order.push('owner:stop');
+                },
+              }
+            ),
         };
         let owner = await createOwnerRuntime(runtimeOptions);
         if (restored) {
@@ -230,8 +212,10 @@ describe('daemon scheduled reports', () => {
     await vi.waitFor(() => expect(ctx.status(0)?.status).toBe('acked'));
     expect(telegram.sendMessage).toHaveBeenCalledWith(-7, 'Some work needs a check.');
     const id = ctx.rows()[0]!.stimulus_id;
-    expect(ctx.logs).toContain(
-      `stimulus delivered kind=scheduled id=${id} model_run_id=run:scheduled:1`
+    expect(ctx.logs).toContainEqual(
+      expect.stringMatching(
+        new RegExp(`^stimulus delivered kind=scheduled id=${id} model_run_id=mr_\\S+$`)
+      )
     );
     expect(ctx.logs).toContain(
       `telegram outbound delivered idempotency_key="report:2026-01-01:13:full" message_ids=[101]`

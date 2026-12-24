@@ -10,7 +10,7 @@ import { validateMemberMemoryGrant, resolvePrincipalAccess } from '../runtime/pr
 import type { TimeZoneSetting } from '../runtime/timezone.js';
 import { activeOwnerMessageCaller, holdsOwnerRole } from '../runtime/owner-authority.js';
 import type { Mailbox } from '@jungjaehoon/mama-core/runtime/mailbox';
-import type { createSerialTurnChain } from '../runtime/principal-sessions.js';
+import type { SerialTurnChain } from '../runtime/turn-chain.js';
 
 /**
  * A display name reaches other sessions' turn headers as host text, so it carries letters, digits,
@@ -42,7 +42,7 @@ export interface MemberLifecyclePorts {
   resumeQueued(): void;
   isStopping(): boolean;
   isServed(principalId: string): boolean;
-  turnChain(principalId: string): ReturnType<typeof createSerialTurnChain>;
+  turnChain(principalId: string): SerialTurnChain;
   resetSession(principalId: string): Promise<void>;
   retire(principalId: string): Promise<void>;
   resume(principalId: string): Promise<void>;

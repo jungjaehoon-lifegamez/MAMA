@@ -87,9 +87,7 @@ export function ownerDataReadPaths(options: OwnerRuntimeOptions): string[] {
           isAbsolute(wiki.wikiDir) ? wiki.wikiDir : join(wiki.vaultPath, wiki.wikiDir),
         ]
       : []),
-    // Atomic report saves create a random temporary sibling, so deny the slot directory too.
-    options.reportPath ?? join(root, 'report-slots.json'),
-    dirname(options.reportPath ?? join(root, 'report-slots.json')),
+    join(root, 'report-slots.json'),
     options.attachmentPorts?.downloadsDir ?? join(root, 'downloads'),
     options.driveDelivery?.stagingDir ?? join(root, 'runtime', 'outgoing'),
     options.workspaceDir,

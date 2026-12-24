@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os';
 import { createOwnerRuntime } from '../../src/runtime/owner-runtime.js';
 import { startConnectorRuntime } from '../../src/runtime/connectors.js';
 import type { IConnector, NormalizedItem } from '../../src/connectors/framework/types.js';
-import type { NativeSessionHandle } from '@jungjaehoon/mama-core/runtime/runtime';
-import { beginModelRun, commitModelRun } from '@jungjaehoon/mama-core';
 import type { W1Config } from '../../src/runtime/config.js';
 import {
   bootDaemon,
@@ -15,6 +13,7 @@ import {
 } from '../../src/cli/commands/daemon.js';
 import type { OwnerRuntime } from '../../src/runtime/owner-runtime.js';
 import type { TurnIntake, OwnerMessageInput } from '../../src/gateways/turn-contract.js';
+import { fixtureModel } from '../helpers/fixture-model.js';
 
 const roots: string[] = [];
 
@@ -109,115 +108,44 @@ describe('W1 owner question integration', () => {
     let gatewayIntake: TurnIntake | undefined;
     let sourceObservationRefs: string[] = [];
 
-    const model: NativeSessionHandle = {
-      runTurn: vi.fn(async (content, request) => {
-        const modelRun = beginModelRun(owner!.database.adapter, {
-          model_id: 'fixture-model',
-          model_provider: 'codex',
-          agent_id: 'owner-agent',
-          input_refs: { nativeInputId: request?.nativeInputId ?? null },
+    const model = fixtureModel('codex', async ({ text, options }) => {
+      let calls = 0;
+      const call = async <T>(name: string, input: unknown): Promise<T> => {
+        const result = await options!.hostToolBridge!.execute({
+          callId: `fixture-${options!.nativeInputId}-${++calls}`,
+          name,
+          input,
         });
-        request?.streamCallbacks?.onInputDispatch?.({
-          backend: 'codex',
-          sessionId: 'fixture-session',
-          inputId: request.nativeInputId!,
+        const parsed = JSON.parse(result.content) as { success: boolean; data: T };
+        if (!parsed.success) throw new Error(`fixture ${name} failed: ${result.content}`);
+        actionNames.push(name);
+        return parsed.data;
+      };
+      if (text.includes('[delta_record]')) {
+        // The record order lists the batch's observations; source.read takes them without a source.
+        const listed = text.split('\n').find((line) => line.startsWith('observations: '));
+        if (!listed) throw new Error('fixture record order omitted its observations');
+        sourceObservationRefs = listed.slice('observations: '.length).split(', ');
+        for (const observationRef of sourceObservationRefs)
+          await call('source.read', { observationRefs: [observationRef] });
+        await call('work.create', {
+          topic: 'work topic',
+          summary: 'record the current work',
+          sourceRefs: sourceObservationRefs,
+          links: sourceObservationRefs.map((observationRef) => ({
+            relation: 'derived_from',
+            target: { kind: 'observation', id: observationRef },
+          })),
+          set: { title: 'current work', assignee: 'assignee-key', roles: [] },
         });
-        request?.streamCallbacks?.onAccepted?.({
-          backend: 'codex',
-          sessionId: 'fixture-session',
-          turnId: `fixture-turn-${request.nativeInputId}`,
-        });
-        const text = content[0]?.type === 'text' ? (content[0].text ?? '') : '';
-        if (text.includes('[delta_record]')) {
-          const surface = owner!.surface;
-          const session = {
-            modelRunId: modelRun.model_run_id,
-            gatewayCallId: 'fixture-source-delta',
-          };
-          // The record order lists the batch's observations; source.read takes them without a source.
-          const listed = text.split('\n').find((line) => line.startsWith('observations: '));
-          if (!listed) throw new Error('fixture record order omitted its observations');
-          const readInputs = listed
-            .slice('observations: '.length)
-            .split(', ')
-            .map((observationRef) => ({ observationRefs: [observationRef], observationRef }));
-          sourceObservationRefs = readInputs.map((input) => input.observationRef);
-          for (const [index, input] of readInputs.entries()) {
-            const read = await surface.hostToolCall(
-              'source.read',
-              { observationRefs: input.observationRefs },
-              `tool-read-${index}`,
-              {
-                session: { ...session, gatewayCallId: `fixture-read-${index}` },
-              }
-            );
-            if (read.status !== 'completed') throw new Error('fixture source.read failed');
-            actionNames.push('source.read');
-          }
-          const created = await surface.hostToolCall(
-            'work.create',
-            {
-              topic: 'work topic',
-              summary: 'record the current work',
-              sourceRefs: sourceObservationRefs,
-              links: sourceObservationRefs.map((observationRef) => ({
-                relation: 'derived_from',
-                target: { kind: 'observation', id: observationRef },
-              })),
-              set: { title: 'current work', assignee: 'assignee-key', roles: [] },
-            },
-            'tool-create',
-            { session: { ...session, gatewayCallId: 'fixture-create' } }
-          );
-          const commitmentId = (created as { data?: { commitmentId?: string } }).data?.commitmentId;
-          if (!commitmentId) throw new Error('fixture work.create omitted a commitment id');
-          actionNames.push('work.create');
-          commitModelRun(owner!.database.adapter, modelRun.model_run_id, 'fixture source delta', 5);
-          return {
-            response: `Source delta read ${sourceObservationRefs.length} observations.`,
-            turns: 1,
-            history: [],
-            totalUsage: { input_tokens: 3, output_tokens: 2 },
-            stopReason: 'end_turn' as const,
-            modelRunId: null,
-            modelRunProvenance: 'backend_no_run' as const,
-          };
-        }
-        if (text.includes('owner question')) {
-          const surface = owner!.surface;
-          const session = {
-            modelRunId: modelRun.model_run_id,
-            gatewayCallId: 'fixture-list',
-          };
-          const listed = await surface.hostToolCall('work.list', { limit: 20 }, 'tool-list', {
-            session,
-          });
-          if (listed.status !== 'completed') throw new Error('fixture work.list failed');
-          actionNames.push('work.list');
-          commitModelRun(owner!.database.adapter, modelRun.model_run_id, 'fixture answer', 5);
-          return {
-            response: 'Current work is assigned with source evidence.',
-            turns: 1,
-            history: [],
-            totalUsage: { input_tokens: 3, output_tokens: 2 },
-            stopReason: 'end_turn' as const,
-            modelRunId: null,
-            modelRunProvenance: 'backend_no_run' as const,
-          };
-        }
-        commitModelRun(owner!.database.adapter, modelRun.model_run_id, 'fixture source delta', 2);
-        return {
-          response: 'source delta acknowledged',
-          turns: 1,
-          history: [],
-          totalUsage: { input_tokens: 1, output_tokens: 1 },
-          stopReason: 'end_turn' as const,
-          modelRunId: null,
-          modelRunProvenance: 'backend_no_run' as const,
-        };
-      }),
-      stop: async () => {},
-    };
+        return `Source delta read ${sourceObservationRefs.length} observations.`;
+      }
+      if (text.includes('owner question')) {
+        await call('work.list', { limit: 20 });
+        return 'Current work is assigned with source evidence.';
+      }
+      return 'source delta acknowledged';
+    });
 
     const logger: DaemonLogger = { info: vi.fn(), error: vi.fn() };
     const gateway: DaemonGateway & { receive(input: OwnerMessageInput): void } = {
@@ -240,7 +168,7 @@ describe('W1 owner question integration', () => {
         createOwnerRuntime: async (options) => {
           owner = await createOwnerRuntime({
             ...options,
-            nativeSession: model,
+            createAgent: () => model,
             embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
           });
           return owner;
@@ -310,10 +238,12 @@ describe('W1 owner question integration', () => {
       count: 3,
     });
     // Two reads and the write in the record order, the ledger read in the answer; lesson recall
-    // searches are host operations.
+    // searches and the session-start checkpoint read are host operations.
     expect(
       database
-        .prepare("SELECT COUNT(*) AS count FROM tool_traces WHERE tool_name != 'memory.search'")
+        .prepare(
+          "SELECT COUNT(*) AS count FROM tool_traces WHERE tool_name NOT IN ('memory.search', 'memory.checkpoint.list')"
+        )
         .get()
     ).toEqual({ count: 4 });
     expect(database.prepare('SELECT COUNT(*) AS count FROM commitments').get()).toEqual({

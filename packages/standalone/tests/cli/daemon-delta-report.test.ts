@@ -8,6 +8,7 @@ import type { SourceDelta } from '../../src/connectors/framework/polling-schedul
 import { bootDaemon, type DaemonHandle } from '../../src/cli/commands/daemon.js';
 import { createOwnerRuntime, type OwnerRuntimeOptions } from '../../src/runtime/owner-runtime.js';
 import { sourceDeltaStimulusId } from '../../src/runtime/stimulus-delivery.js';
+import { fixtureModel } from '../helpers/fixture-model.js';
 
 const telegram = vi.hoisted(() => ({
   sendMessage: vi.fn(),
@@ -78,6 +79,7 @@ async function boot(
   vi.stubEnv('HOME', root);
   vi.stubEnv('MAMA_TELEGRAM_TOKEN', 'fixture-token');
   vi.stubEnv('MAMA_DISCORD_TOKEN', 'fixture-token');
+  vi.stubEnv('MAMA_FORCE_TIER_3', 'true');
   vi.stubEnv('MAMA_DB_PATH', join(root, 'development-memory.db'));
   // This test exercises delivery, not the socket transport (listen is sandbox-restricted).
   vi.spyOn(ipc, 'createActionIpcServer').mockResolvedValue({
@@ -86,7 +88,7 @@ async function boot(
   } as never);
   telegram.sendMessage.mockReset().mockResolvedValue({ message_id: 101 });
   const logs: string[] = [];
-  const prompts: Array<{ source: string | undefined; text: string }> = [];
+  const prompts: string[] = [];
   const records: string[] = [];
   const failures = vi.fn();
   let ownerOptions!: OwnerRuntimeOptions;
@@ -136,47 +138,19 @@ async function boot(
         ownerRuntime = await createOwnerRuntime({
           ...options,
           embedder: { embed: async () => new Float32Array(1024).fill(0.25) },
-          lessons: async () => [],
           onStimulusFailed: (row, reason, modelRunId) => {
             failures(row, reason, modelRunId);
             return options.onStimulusFailed?.(row, reason, modelRunId);
           },
-          nativeSession: {
-            stop: async () => {},
-            runTurn: async (content, request) => {
-              content =
-                (await request?.prepareSessionContent?.({
-                  sessionId: 'fixture-session',
-                  isNewSession: false,
-                })) ?? content;
-              const text = JSON.stringify(content);
+          createAgent: () =>
+            fixtureModel('codex', ({ text }) => {
+              const isDelta = text.includes('[delta ');
               // Record orders follow each live delta; these tests count the delta turns.
               if (text.includes('[delta_record]')) records.push(text);
-              else prompts.push({ source: request?.source, text });
-              const turn = prompts.length + records.length;
-              request?.onModelRunStarted?.(`run:${turn}`);
-              request?.streamCallbacks?.onInputDispatch?.({
-                backend: 'codex',
-                sessionId: 'fixture-session',
-                inputId: request.nativeInputId!,
-              });
-              request?.streamCallbacks?.onAccepted?.({
-                backend: 'codex',
-                sessionId: 'fixture-session',
-                turnId: `turn-${turn}`,
-              });
+              else prompts.push(text);
               if (failTurn) throw new Error('native model failed');
-              return {
-                response: request?.source === 'source_delta' ? response : '[ack]',
-                turns: 1,
-                history: [],
-                totalUsage: { input_tokens: 0, output_tokens: 0 },
-                stopReason: 'end_turn',
-                modelRunId: `run:${turn}`,
-                modelRunProvenance: 'available',
-              } as NativeTurnResult;
-            },
-          },
+              return isDelta ? response : '[ack]';
+            }),
         });
         return ownerRuntime;
       },
@@ -267,8 +241,12 @@ describe('live delta reports', () => {
     const id = sourceDeltaStimulusId(delta());
     daemon.owner.acceptSourceDelta(delta());
     await vi.waitFor(() =>
-      expect(logs).toContain(
-        `stimulus failed kind=source_delta id=${id} model_run_id=run:1 reason=native model failed`
+      expect(logs).toContainEqual(
+        expect.stringMatching(
+          new RegExp(
+            `^stimulus failed kind=source_delta id=${id} model_run_id=mr_\\S+ reason=.*native model failed$`
+          )
+        )
       )
     );
     await vi.waitFor(() =>
@@ -328,11 +306,14 @@ describe('live delta reports', () => {
     const id = sourceDeltaStimulusId(input);
     daemon.owner.acceptSourceDelta(input);
     await vi.waitFor(() => expect(prompts).toHaveLength(1));
-    expect(prompts.map((prompt) => prompt.source)).toEqual(['source_delta']);
     // The marker rule is standing text; the turn states that its result is delivered.
-    expect(prompts[0]!.text).toContain('[delta slack');
+    expect(prompts[0]).toContain('[delta slack');
     expect(logs).toContain(`delta report route=${route} id=${id}`);
-    expect(logs).toContain(`stimulus delivered kind=source_delta id=${id} model_run_id=run:1`);
+    expect(logs).toContainEqual(
+      expect.stringMatching(
+        new RegExp(`^stimulus delivered kind=source_delta id=${id} model_run_id=mr_\\S+$`)
+      )
+    );
     expect(logs).not.toContain(expect.stringContaining(`delta-board:${id}`));
     if (sent === null) expect(telegram.sendMessage).not.toHaveBeenCalled();
     else {
@@ -373,8 +354,12 @@ describe('live delta reports', () => {
     expect(reason).toMatch(/^send failed /);
     expect(reason.length).toBeLessThanOrEqual(500);
     expect(reason).not.toContain('\n');
-    expect(logs).toContain(
-      `stimulus failed kind=source_delta id=${id} model_run_id=run:1 reason=${reason}`
+    expect(logs).toContainEqual(
+      expect.stringMatching(
+        new RegExp(
+          `^stimulus failed kind=source_delta id=${id} model_run_id=mr_\\S+ reason=${reason}$`
+        )
+      )
     );
     // Each later pass sends the stored notification again, without a new turn, until it arrives.
     telegram.sendMessage.mockResolvedValue({ message_id: 102 });
@@ -400,7 +385,7 @@ describe('live delta reports', () => {
     ];
     daemon.owner.acceptSourceDelta(second);
     await vi.waitFor(() => expect(prompts).toHaveLength(2));
-    expect(prompts.map((prompt) => prompt.source)).toEqual(['source_delta', 'source_delta']);
+    expect(prompts.every((prompt) => prompt.includes('[delta '))).toBe(true);
     expect(telegram.sendMessage).not.toHaveBeenCalled();
   });
 
@@ -425,8 +410,8 @@ describe('live delta reports', () => {
       );
       await daemon.owner.runtime.drainOnce();
       expect(prompts).toHaveLength(1);
-      expect(prompts[0]!.text).toContain('delivery: replay window, not delivered to the owner');
-      expect(prompts[0]!.text).not.toContain('delivery: live');
+      expect(prompts[0]).toContain('delivery: replay window, not delivered to the owner');
+      expect(prompts[0]).not.toContain('delivery: live');
       expect(telegram.sendMessage).not.toHaveBeenCalled();
       expect(logs.some((line) => line.startsWith('delta report'))).toBe(false);
     }
