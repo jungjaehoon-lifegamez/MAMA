@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A signed-out or rate-limited Claude login pauses delivery, as a Codex one does: messages wait
+  unspent, the owner is told once, and the same messages run when the login answers again. Before,
+  each message that met it was parked as uncertain and never ran.
+
 ## [0.86.0] - 2026-12-21
 
 ### Fixed

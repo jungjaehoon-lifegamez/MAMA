@@ -33,8 +33,10 @@ import { type SessionPolicyStatus } from './types.js';
 import {
   ClaudeToolStreamProtocolError,
   NativeInputUncertainError,
+  NativeTurnRefusedError,
   NativeTurnStoppedError,
   type CompletedToolExchange,
+  type NativeTurnRefusal,
   type PromptCallbacks,
   type PromptResult,
   type TokenUsageRecord,
@@ -45,7 +47,12 @@ import * as debugLogger from '@jungjaehoon/mama-core/debug-logger';
 import { claudeConfiguredSecrets, SecretRedactingStream } from './cli-secret-redaction.js';
 import { formatCliArgsForLog } from './cli-arg-redaction.js';
 import { claudeEffortArgs, type ThinkingEffort } from './claude-effort.js';
-import { claudeBackendLimits, type BackendLimitsListener } from '../backend-limits.js';
+import {
+  claudeBackendLimits,
+  exhaustedLimitResetAt,
+  type BackendLimits,
+  type BackendLimitsListener,
+} from '../backend-limits.js';
 
 const { DebugLogger } = debugLogger as {
   DebugLogger: new (context?: string) => {
@@ -288,6 +295,12 @@ export interface ClaudeAutonomousTurnResultEvent extends ClaudeAutonomousTurnEve
   isError: boolean;
 }
 
+/** The `error` values of a Claude assistant event that mean the provider refused the turn. */
+const CLAUDE_REFUSALS: Readonly<Record<string, NativeTurnRefusal>> = {
+  authentication_failed: 'sign_in',
+  rate_limit: 'usage_limit',
+};
+
 const MAX_STREAM_TOOL_RESULT_CHARS = 64 * 1024;
 
 function stableJson(value: unknown): string {
@@ -353,6 +366,9 @@ export class PersistentClaudeProcess extends EventEmitter {
   private awaitingToolResults = false;
   private pendingToolUseStartedAt: number | null = null;
   private accumulatedText: string = '';
+  /** The `error` of the turn's latest own assistant event: the CLI's reason for a failed result. */
+  private assistantError: string | undefined;
+  private latestLimits: BackendLimits | undefined;
   private compactionCount = 0;
   private startPromise: Promise<void> | null = null;
   private onTokenUsage?: (record: TokenUsageRecord) => void;
@@ -664,6 +680,7 @@ export class PersistentClaudeProcess extends EventEmitter {
     this.promptToolExchanges.clear();
     this.completedToolExchanges = [];
     this.accumulatedText = '';
+    this.assistantError = undefined;
     this.compactionCount = 0;
     // A live child keeps running, but this turn's own events are the parent's again.
     this.parentTurnEnded = false;
@@ -750,6 +767,7 @@ export class PersistentClaudeProcess extends EventEmitter {
     this.promptToolExchanges.clear();
     this.completedToolExchanges = [];
     this.accumulatedText = '';
+    this.assistantError = undefined;
     this.compactionCount = 0;
     // A live child keeps running, but this turn's own events are the parent's again.
     this.parentTurnEnded = false;
@@ -832,7 +850,10 @@ export class PersistentClaudeProcess extends EventEmitter {
     switch (event.type) {
       case 'rate_limit_event': {
         const limits = claudeBackendLimits(event.rate_limit_info, Date.now());
-        if (limits) this.options.onBackendLimits?.(limits);
+        if (limits) {
+          this.latestLimits = limits;
+          this.options.onBackendLimits?.(limits);
+        }
         break;
       }
       case 'system':
@@ -880,6 +901,7 @@ export class PersistentClaudeProcess extends EventEmitter {
             break;
           }
         }
+        this.assistantError = event.error;
         // Process assistant message content
         if (Array.isArray(event.message?.content)) {
           for (const block of event.message.content) {
@@ -1062,12 +1084,19 @@ export class PersistentClaudeProcess extends EventEmitter {
         } else {
           // Every result ends the request: one that is neither success nor flagged as an error
           // would otherwise leave it waiting with its timers already cleared.
+          const message =
+            event.error || event.result || `Claude CLI ended the turn: ${event.subtype}`;
+          const refusal = this.turnRefusal();
           const error = this.withPromptUsage(
             this.stopRequested
               ? new NativeTurnStoppedError()
-              : new Error(
-                  event.error || event.result || `Claude CLI ended the turn: ${event.subtype}`
-                ),
+              : refusal
+                ? new NativeTurnRefusedError(
+                    message,
+                    refusal,
+                    refusal === 'usage_limit' ? exhaustedLimitResetAt(this.latestLimits) : undefined
+                  )
+                : new Error(message),
             event.usage
           );
           this.currentCallbacks?.onError?.(error);
@@ -1093,6 +1122,18 @@ export class PersistentClaudeProcess extends EventEmitter {
         break;
       }
     }
+  }
+
+  /** Why the provider refused the running turn, when it did and nothing in the turn ran. */
+  private turnRefusal(): NativeTurnRefusal | undefined {
+    // A request that returns tool results (no input id) continues a turn that already ran a tool.
+    const ran =
+      this.currentInputUuid === null ||
+      this.promptToolExchanges.size > 0 ||
+      this.hasLiveBackgroundAgents();
+    return ran || this.assistantError === undefined
+      ? undefined
+      : CLAUDE_REFUSALS[this.assistantError];
   }
 
   private recordToolUse(toolUse: ToolUseBlock): boolean {
@@ -1609,6 +1650,7 @@ export class PersistentClaudeProcess extends EventEmitter {
     this.promptToolExchanges.clear();
     this.completedToolExchanges = [];
     this.accumulatedText = '';
+    this.assistantError = undefined;
     this.compactionCount = 0;
   }
 

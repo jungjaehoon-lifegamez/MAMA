@@ -24,6 +24,14 @@ export interface BackendLimits {
 
 export type BackendLimitsListener = (limits: BackendLimits) => void;
 
+/** When the login's exhausted windows have all reset, in epoch milliseconds, when reported. */
+export function exhaustedLimitResetAt(limits: BackendLimits | undefined): number | undefined {
+  const resets = (limits?.windows ?? [])
+    .filter((window) => window.usedPercent >= 100 && window.resetsAt !== null)
+    .map((window) => window.resetsAt as number);
+  return resets.length > 0 ? Math.max(...resets) : undefined;
+}
+
 function record(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)

@@ -130,6 +130,7 @@ export interface CodexAppServerProcessOptions {
 import type { SubagentBridge, SubagentBridgeRequest } from '../subagent-bridge.js';
 import {
   codexBackendLimits,
+  exhaustedLimitResetAt,
   type BackendLimits,
   type BackendLimitsListener,
 } from '../backend-limits.js';
@@ -1014,14 +1015,6 @@ export class CodexAppServerProcess {
       this.options.processEnv ?? process.env
     );
     return this.registryPolicyMatches(record, session, launch) ? 'compatible' : 'mismatch';
-  }
-
-  /** When the login's exhausted window resets, as last reported, or undefined. */
-  private limitResetAt(): number | undefined {
-    const resets = (this.latestLimits?.windows ?? [])
-      .filter((window) => window.usedPercent >= 100 && window.resetsAt !== null)
-      .map((window) => window.resetsAt as number);
-    return resets.length > 0 ? Math.max(...resets) : undefined;
   }
 
   /** Why a stored thread should not be resumed, or null when it may be. */
@@ -2067,7 +2060,7 @@ export class CodexAppServerProcess {
       ) {
         this.failTurn(
           turn.threadId,
-          new NativeTurnRefusedError(message, refusal, this.limitResetAt())
+          new NativeTurnRefusedError(message, refusal, exhaustedLimitResetAt(this.latestLimits))
         );
         return;
       }

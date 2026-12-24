@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A Claude turn the provider refused before anything in it ran is a `NativeTurnRefusedError`, as on
+  Codex, instead of an uncertain delivery that never ran again. The driver reads the CLI's `error`
+  field, never the message text: `authentication_failed` is a sign-in refusal, `rate_limit` a
+  usage limit with the reset of the exhausted window from `rate_limit_event`. A turn that used a
+  tool, continued one, or left a child agent running keeps today's path.
+
 ## [8.13.0] - 2026-12-21
 
 ### Fixed
