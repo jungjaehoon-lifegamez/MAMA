@@ -1,0 +1,76 @@
+account.connect: owner_dm
+account.disconnect: owner_dm
+account.list: owner_dm
+approval.propose: common owner_dm
+chatwork.message.send: common owner_dm
+code_act: common owner_dm member_dm common_room room | quoted
+deliver.discord.file: common
+deliver.drive.file: common
+deliver.slack.file: common
+deliver.telegram.file: common owner_dm member_dm common_room room
+document.render: common owner_dm member_dm common_room room
+drive.download: common owner_dm | quoted
+drive.read: common owner_dm | quoted
+google.calendar.write: common | quoted
+google.read: common owner_dm | quoted
+graph.query: common owner_dm member_dm
+help: common owner_dm member_dm common_room room
+judge: common owner_dm member_dm common_room room
+manage.member.enroll: common owner_dm
+manage.member.grant: common owner_dm
+manage.member.list: common owner_dm
+manage.member.name: common owner_dm
+manage.member.offboard: common owner_dm
+manage.member.resume: common owner_dm
+manage.member.revoke: common owner_dm
+manage.member.suspend: common owner_dm
+manage.policy.read: common common_room
+manage.policy.update: common common_room
+manage.wiki.move: common
+manage.wiki.publish: common
+manage.wiki.read: common | quoted
+manage.wiki.update: common
+member.directory: common
+member.notice: common
+memory.checkpoint.list: common owner_dm member_dm
+memory.checkpoint.save: common owner_dm member_dm
+memory.read:provenance: common owner_dm member_dm | quoted
+memory.read:record: common owner_dm member_dm common_room room
+memory.read:timeline: common owner_dm member_dm common_room room
+memory.retire: common owner_dm member_dm common_room room
+memory.save: common owner_dm member_dm common_room room
+memory.search: common owner_dm member_dm common_room room
+memory.share: owner_dm member_dm
+owner.messages: common
+owner.timezone.set: common
+records.erase: owner_dm member_dm
+records.export: owner_dm member_dm
+report.publish: common
+report.read: common owner_dm | quoted
+schedule.job.create: owner_dm member_dm
+schedule.job.delete: owner_dm member_dm
+schedule.job.list: owner_dm member_dm
+schedule.job.update: owner_dm member_dm
+schedule.upcoming: common owner_dm member_dm common_room room
+skill.list: common owner_dm member_dm
+skill.publish: common
+skill.read: common owner_dm member_dm
+skill.unpublish: common
+slack.message.send: common owner_dm
+source.attachment.download: common owner_dm member_dm common_room room | quoted
+source.attachment.list: common owner_dm member_dm common_room room | quoted
+source.bind: owner_dm | quoted
+source.channels: owner_dm | quoted
+source.connect: owner_dm
+source.disconnect: owner_dm
+source.list: owner_dm | quoted
+source.read: common owner_dm member_dm common_room room | quoted
+source.recent: common owner_dm member_dm common_room room
+source.search: common owner_dm member_dm common_room room | quoted
+trello.read: common owner_dm member_dm common_room room | quoted
+work.create: common common_room room
+work.link: common common_room room
+work.list: common owner_dm member_dm common_room room
+work.no_update: common common_room room
+work.revise: common common_room room
+work.show: common owner_dm member_dm common_room room
