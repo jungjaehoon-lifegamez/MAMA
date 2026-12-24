@@ -48,6 +48,7 @@ export class KagemushaConnector implements IConnector {
   private lastPollTime: Date | null = null;
   private lastPollCount = 0;
   private lastError: string | undefined;
+  private partialProblem: { error: string; readFrom: Date } | undefined;
 
   constructor(config: ConnectorConfig, dbPath: string) {
     if (typeof dbPath !== 'string' || dbPath.trim() === '') {
@@ -197,23 +198,38 @@ export class KagemushaConnector implements IConnector {
       this.lastError = error instanceof Error ? error.message : String(error);
     }
 
+    let tasksError: string | undefined;
     try {
-      const rows = this.db
-        .prepare('SELECT * FROM tasks WHERE updated_at > ? ORDER BY updated_at ASC LIMIT 500')
-        .all(since.getTime()) as KagemushaTask[];
+      // Older source databases have no tasks table.
+      const hasTasks =
+        this.db
+          .prepare("SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = 'tasks'")
+          .get() !== undefined;
+      const rows = !hasTasks
+        ? []
+        : (this.db
+            .prepare('SELECT * FROM tasks WHERE updated_at > ? ORDER BY updated_at ASC LIMIT 500')
+            .all(since.getTime()) as KagemushaTask[]);
       for (const row of rows) {
         const item = this.taskItem(row);
         if (item) items.push(item);
       }
-    } catch {
-      // Older source databases may not contain task rows.
+    } catch (error) {
+      tasksError = `Kagemusha tasks were not read: ${error instanceof Error ? error.message : String(error)}`;
     }
 
     if (hadError) throw new Error('Kagemusha poll failed for the source message table');
 
     this.lastPollTime = new Date();
     this.lastPollCount = items.length;
-    this.lastError = undefined;
+    // The messages are kept; the tasks are read again from this `since`.
+    this.lastError = tasksError;
+    this.partialProblem =
+      tasksError === undefined ? undefined : { error: tasksError, readFrom: since };
     return items;
+  }
+
+  partialFailure(): { error: string; readFrom: Date } | undefined {
+    return this.partialProblem;
   }
 }

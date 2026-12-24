@@ -446,6 +446,7 @@ describe('calendar through the daemon connector runtime', () => {
           setInterval: vi.fn(() => 1 as unknown as ReturnType<typeof setInterval>),
           clearInterval: vi.fn(),
         });
+        await runtime.pollNow();
         expect(readFileSync(configPath, 'utf8')).toBe(serialized);
         expect(warn).not.toHaveBeenCalled();
         expect(runtime.enabledConnectorNames).toEqual(enabled ? ['calendar'] : []);

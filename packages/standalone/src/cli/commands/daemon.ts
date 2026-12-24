@@ -614,7 +614,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
     report.limits = backendLimits();
     if (connectors) {
       const connectorRuntime = connectors;
-      const health = await connectorRuntime.registry.healthCheckAll();
+      const health = await connectorRuntime.healthCheckAll();
       report.connectors = connectorRuntime.enabledConnectorNames.map((name) => ({
         name,
         healthy: health[name]?.healthy === true,
@@ -1268,7 +1268,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
       getConnectorStatus: async (): Promise<ViewerConnectorStatus[]> => {
         if (!connectors) return [];
         const connectorRuntime = connectors;
-        const health = await connectorRuntime.registry.healthCheckAll();
+        const health = await connectorRuntime.healthCheckAll();
         return connectorRuntime.enabledConnectorNames.map((name) => {
           const current = health[name];
           return {

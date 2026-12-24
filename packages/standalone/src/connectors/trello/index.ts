@@ -70,6 +70,7 @@ export class TrelloConnector implements IConnector {
   private lastPollTime: Date | null = null;
   private lastPollCount = 0;
   private lastError: string | undefined = undefined;
+  private partialProblem: { error: string; readFrom: Date } | undefined = undefined;
 
   private readonly config: ConnectorConfig;
 
@@ -156,30 +157,41 @@ export class TrelloConnector implements IConnector {
     }
   }
 
-  /** One failing board fails the poll, so the scheduler keeps its cursor and retries the window. */
+  /**
+   * The boards that answer are kept. The scheduler's cursor stays at this `since` until the others
+   * answer too (partialFailure), and what is read twice is one version in the raw store.
+   */
   async poll(since: Date): Promise<NormalizedItem[]> {
     const api = this.api();
     const boards = this.boards();
     const items: NormalizedItem[] = [];
-    let failed = 0;
+    const failures: string[] = [];
     for (const board of boards) {
       try {
         const actions = await api.boardActions(board.boardId, { fromMs: since.getTime() });
         items.push(...actions.map((action) => trelloActionItem(board, action)));
       } catch (err) {
-        failed += 1;
-        this.lastError = `Board ${board.boardId}: ${messageWithCauses(err)}`;
+        failures.push(`Board ${board.boardId}: ${messageWithCauses(err)}`);
       }
     }
-    if (failed > 0) {
+    if (boards.length > 0 && failures.length === boards.length) {
+      this.lastError = failures.join('; ');
+      this.partialProblem = undefined;
       throw new Error(
-        `Trello poll failed for ${failed} of ${boards.length} configured boards; last error: ${this.lastError}`
+        `Trello poll failed for ${failures.length} of ${boards.length} configured boards; ${this.lastError}`
       );
     }
     this.lastPollTime = new Date();
     this.lastPollCount = items.length;
-    this.lastError = undefined;
+    this.lastError = failures.length > 0 ? `skipped ${failures.join('; skipped ')}` : undefined;
+    this.partialProblem =
+      this.lastError === undefined ? undefined : { error: this.lastError, readFrom: since };
+    if (this.lastError !== undefined) console.warn(`[trello] ${this.lastError}`);
     return items;
+  }
+
+  partialFailure(): { error: string; readFrom: Date } | undefined {
+    return this.partialProblem;
   }
 
   private boardKey(boardId: string): string | undefined {

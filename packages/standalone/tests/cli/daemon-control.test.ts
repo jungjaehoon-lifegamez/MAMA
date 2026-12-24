@@ -351,15 +351,13 @@ function boot(home: string, logs: string[], extra: Partial<Parameters<typeof boo
           stop: async () => {},
           enabledConnectorNames: ['chatwork'],
           channelCounts: {},
-          registry: {
-            healthCheckAll: async () => ({
-              chatwork: {
-                healthy: true,
-                lastPollTime: new Date(0),
-                lastPollCount: 0,
-              },
-            }),
-          },
+          healthCheckAll: async () => ({
+            chatwork: {
+              healthy: true,
+              lastPollTime: new Date(0),
+              lastPollCount: 0,
+            },
+          }),
         }) as never,
       createTelegramGateway: () =>
         ({
@@ -486,7 +484,7 @@ describe('daemon boot holds the install', () => {
             stop: async () => {},
             enabledConnectorNames: [],
             channelCounts: {},
-            registry: { healthCheckAll: async () => ({}) },
+            healthCheckAll: async () => ({}),
           }) as never,
         createTelegramGateway: () =>
           ({

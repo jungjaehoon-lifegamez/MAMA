@@ -157,6 +157,40 @@ describe('KagemushaConnector', () => {
     }
   });
 
+  it('reports a task query that fails and keeps the messages it read', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'kagemusha-tasks-'));
+    roots.push(root);
+    const dbPath = join(root, 'source.db');
+    const db = createDb(dbPath);
+    db.prepare(
+      'INSERT INTO channel_messages (channel, channel_id, user_id, role, content, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run('slack', 'channel-key', 'actor-key', 'user', 'source-content', 2_000);
+    const connector = new KagemushaConnector(config({ 'channel-key': { role: 'hub' } }), dbPath);
+    await connector.init();
+    try {
+      // A source database without the tasks table is acceptable.
+      expect(await connector.poll(new Date(1_000))).toHaveLength(1);
+      expect(connector.partialFailure()).toBeUndefined();
+      db.exec('CREATE TABLE tasks (id INTEGER PRIMARY KEY, title TEXT)');
+      expect(await connector.poll(new Date(1_000))).toHaveLength(1);
+      expect(connector.partialFailure()).toEqual({
+        error: 'Kagemusha tasks were not read: no such column: updated_at',
+        readFrom: new Date(1_000),
+      });
+      expect(await connector.healthCheck()).toMatchObject({
+        healthy: false,
+        error: 'Kagemusha tasks were not read: no such column: updated_at',
+      });
+      db.exec('DROP TABLE tasks');
+      await connector.poll(new Date(1_000));
+      expect(connector.partialFailure()).toBeUndefined();
+      expect(await connector.healthCheck()).toMatchObject({ healthy: true });
+    } finally {
+      await connector.dispose();
+      db.close();
+    }
+  });
+
   it('pages all source messages with the created-at and id keyset', async () => {
     const root = mkdtempSync(join(tmpdir(), 'kagemusha-keyset-'));
     roots.push(root);

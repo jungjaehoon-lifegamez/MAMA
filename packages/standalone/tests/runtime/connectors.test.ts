@@ -223,6 +223,7 @@ describe('connector runtime', () => {
       setInterval: setIntervalMock,
       clearInterval: vi.fn(),
     });
+    await runtime.pollNow();
     expect([...calls.keys()]).toEqual(['slack', 'trello', 'kagemusha']);
     const expectedPaths = {
       kagemushaDbPath,
@@ -236,6 +237,134 @@ describe('connector runtime', () => {
     expect(deltas).toHaveLength(3);
     expect(setIntervalMock).toHaveBeenCalledTimes(3);
     await runtime.stop();
+  });
+
+  const pollSettings = (names: string[]) => ({
+    ok: true as const,
+    config: Object.fromEntries(
+      names.map((name) => [
+        name,
+        {
+          enabled: true,
+          pollIntervalMinutes: 5,
+          channels: { 'channel-key': { role: 'hub' } },
+          auth: { type: 'none' },
+        } satisfies ConnectorConfig,
+      ])
+    ),
+    enabledNames: names,
+  });
+
+  it('starts each connector on its own and tries a failed one again at its next interval', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'connector-runtime-own-start-'));
+    roots.push(root);
+    const database = await openCoreDatabase({ path: join(root, 'core.db') });
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ticks: Array<() => void> = [];
+    let broken = true;
+    const slack = fake('slack', []);
+    const failedInit = fake('trello', []);
+    failedInit.init = vi.fn().mockRejectedValue(new Error('fixture init failure'));
+    const recovered = fake('trello', []);
+    const runtime = await startConnectorRuntime({
+      timeZone: createTimeZoneSetting('UTC'),
+      configPath: join(root, 'unused.json'),
+      rawPath: join(root, 'raw'),
+      statePath: join(root, 'state'),
+      configResult: pollSettings(['chatwork', 'trello', 'slack']),
+      coreAdapter: database.adapter,
+      acceptSourceDelta: async () => {},
+      loadConnector: async (name) => {
+        if (name === 'slack') return slack;
+        if (name === 'chatwork') throw new Error('fixture load failure');
+        return broken ? failedInit : recovered;
+      },
+      setInterval: (handler) => {
+        ticks.push(handler);
+        return 1 as unknown as ReturnType<typeof setInterval>;
+      },
+      clearInterval: vi.fn(),
+    });
+    const outcome = (name: string) =>
+      database.adapter
+        .prepare(
+          'SELECT last_success_at, last_error FROM connector_event_index_cursors WHERE connector_name = ?'
+        )
+        .get(name) as { last_success_at: string | null; last_error: string | null };
+    try {
+      await runtime.pollNow();
+      expect(slack.poll).toHaveBeenCalledOnce();
+      expect(outcome('slack')).toMatchObject({ last_error: null });
+      expect(outcome('chatwork')).toMatchObject({
+        last_success_at: null,
+        last_error: 'fixture load failure',
+      });
+      expect(outcome('trello')).toMatchObject({
+        last_success_at: null,
+        last_error: 'fixture init failure',
+      });
+      expect(failedInit.dispose).toHaveBeenCalledOnce();
+      expect(await runtime.healthCheckAll()).toMatchObject({
+        slack: { healthy: true },
+        chatwork: { healthy: false, error: 'fixture load failure' },
+        trello: { healthy: false, error: 'fixture init failure' },
+      });
+      expect(error).toHaveBeenCalledWith('[connectors] trello did not start: fixture init failure');
+
+      broken = false;
+      ticks[1]!();
+      await vi.waitFor(() => expect(recovered.poll).toHaveBeenCalledOnce());
+      await vi.waitFor(() => expect(outcome('trello')).toMatchObject({ last_error: null }));
+      expect(slack.poll).toHaveBeenCalledOnce();
+      expect(await runtime.healthCheckAll()).toMatchObject({ trello: { healthy: true } });
+    } finally {
+      await runtime.stop();
+      error.mockRestore();
+      await database.close();
+    }
+    expect(slack.dispose).toHaveBeenCalledOnce();
+    expect(recovered.dispose).toHaveBeenCalledOnce();
+  });
+
+  it('does not wait for network work at start, and stop waits for it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'connector-runtime-stop-'));
+    roots.push(root);
+    let initialized!: () => void;
+    let polled!: (items: NormalizedItem[]) => void;
+    const slow = fake('slack', []);
+    slow.init = vi.fn(() => new Promise<void>((resolve) => (initialized = resolve)));
+    const polling = fake('trello', []);
+    polling.poll = vi.fn(() => new Promise<NormalizedItem[]>((resolve) => (polled = resolve)));
+    const runtime = await startConnectorRuntime({
+      timeZone: createTimeZoneSetting('UTC'),
+      configPath: join(root, 'unused.json'),
+      rawPath: join(root, 'raw'),
+      statePath: join(root, 'state'),
+      configResult: pollSettings(['slack', 'trello']),
+      rawIndexSink: () => [],
+      acceptSourceDelta: async () => {},
+      loadConnector: async (name) => (name === 'slack' ? slow : polling),
+      setInterval: vi.fn(() => 1 as unknown as ReturnType<typeof setInterval>),
+      clearInterval: vi.fn(),
+    });
+    await vi.waitFor(() => expect(polling.poll).toHaveBeenCalledOnce());
+    expect(await runtime.healthCheckAll()).toMatchObject({
+      slack: { healthy: false, error: 'not started yet' },
+    });
+    let stopped = false;
+    const stopping = runtime.stop().then(() => {
+      stopped = true;
+    });
+    initialized();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(stopped).toBe(false);
+    expect(polling.dispose).not.toHaveBeenCalled();
+    polled([]);
+    await stopping;
+    // Its start ended after the stop began: it is disposed without a poll.
+    expect(slow.poll).not.toHaveBeenCalled();
+    expect(slow.dispose).toHaveBeenCalledOnce();
+    expect(polling.dispose).toHaveBeenCalledOnce();
   });
 
   it('uses the real core adapter for the raw-to-index projection', async () => {
@@ -281,6 +410,7 @@ describe('connector runtime', () => {
       setInterval: vi.fn(() => 1 as unknown as ReturnType<typeof setInterval>),
       clearInterval: vi.fn(),
     });
+    await runtime.pollNow();
     await runtime.stop();
     expect(
       database.adapter
@@ -348,6 +478,7 @@ describe('connector runtime', () => {
     });
 
     try {
+      await runtime.pollNow();
       expect(connector.beginPollHandoff).toHaveBeenCalledOnce();
       expect(connector.abortPollHandoff).toHaveBeenCalledOnce();
       expect(connector.commitPoll).not.toHaveBeenCalled();
@@ -419,6 +550,7 @@ describe('connector runtime', () => {
     });
 
     try {
+      await runtime.pollNow();
       await runtime.stop();
       const families = storedSourceFamilies(database.adapter, names, {
         principalId: 'fixture-owner',
@@ -530,6 +662,7 @@ describe('connector runtime', () => {
     });
 
     try {
+      await connectorRuntime.pollNow();
       const row = mailbox.claimNext();
       expect(row).not.toBeNull();
       expect(row?.kind).toBe('source_delta');

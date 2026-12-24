@@ -109,23 +109,30 @@ describe('Trello live poll path', () => {
     );
   });
 
-  it('stores nothing and keeps the cursor when one board fails', async () => {
+  it('stores what it read and holds the cursor for a board that fails', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let down = true;
     const path = await livePath(
       {
         healthy: { role: 'truth', boardId: 'board-ok' },
         broken: { role: 'truth', boardId: 'board-down' },
       },
-      (url) =>
-        url.pathname.includes('board-down')
+      (url) => {
+        if (!url.pathname.includes('board-down')) return Response.json([comment('Fixed')]);
+        return down
           ? new Response(null, { status: 503 })
-          : Response.json([comment('Fixed')])
+          : Response.json([{ ...comment('Late'), id: 'action-late' }]);
+      }
     );
-    const before = path.scheduler.getLastPollTime('trello');
     await path.poll();
-    expect(path.errors).toEqual([
-      expect.stringContaining('Trello poll failed for 1 of 2 configured boards'),
-    ]);
-    expect(path.stored()).toHaveLength(0);
-    expect(path.scheduler.getLastPollTime('trello')).toEqual(before);
+    expect(path.errors).toEqual([expect.stringContaining('skipped Board board-down')]);
+    expect(path.stored()).toHaveLength(1);
+    // The first poll reads one day back; the failed board is still owed that window.
+    expect(path.scheduler.getLastPollTime('trello')).toEqual(new Date('2026-10-01T00:59:00.000Z'));
+    down = false;
+    await path.poll();
+    expect(path.errors).toHaveLength(1);
+    expect(path.stored()).toHaveLength(2);
+    expect(path.scheduler.getLastPollTime('trello')).toEqual(new Date('2026-10-02T00:59:00.000Z'));
   });
 });

@@ -101,8 +101,9 @@ export class ChatworkConnector implements IConnector {
    * every reader of the token. Measured live 2026-09-10: a second poller on the same
    * token (30 s cadence vs our 5 min) consumed the cursor first and this connector
    * saw ~1 message/day while the rooms carried ~30/day. So we ask for `force=1`
-   * (the latest 100 regardless of read state) and dedupe client-side with the
-   * `since` timestamp plus this per-room last seen message_id.
+   * (the latest 100 regardless of read state) and decide what is new client-side:
+   * by this per-room last seen message_id, or, for a room without one (the first
+   * poll, or after a restart), by the `since` timestamp.
    * Limitation: if a room receives >100 messages between polls, the oldest
    * messages in that batch will be missed — this is a Chatwork API constraint.
    */
@@ -261,7 +262,7 @@ export class ChatworkConnector implements IConnector {
       try {
         // force=1: the latest 100 messages independent of the server-side read cursor,
         // which any other reader of this token would otherwise consume first. New-ness
-        // is decided below by `since` and the per-room last seen message_id.
+        // is decided below by the per-room last seen message_id, or by `since` without one.
         const lastMsgId = this.lastMessageIds.get(roomId);
         const res = await this.http(`${this.baseUrl}/rooms/${roomId}/messages?force=1`, {
           headers: { 'X-ChatWorkToken': this.token },
@@ -285,15 +286,20 @@ export class ChatworkConnector implements IConnector {
           messages.length >= CHATWORK_PAGE &&
           (lastMsgId
             ? !messages.some((msg) => compareMessageIds(msg.message_id, lastMsgId) <= 0)
-            : messages.every((msg) => msg.send_time > sinceEpoch))
+            : messages.every((msg) => msg.send_time >= sinceEpoch))
         )
           overflowedRooms.push(roomId);
 
         let maxMsgId = lastMsgId ?? '';
         for (const msg of messages) {
-          if (msg.send_time <= sinceEpoch) continue;
-          // Skip messages we've already processed (client-side guard)
-          if (lastMsgId && compareMessageIds(msg.message_id, lastMsgId) <= 0) continue;
+          // send_time has whole seconds. The second `since` falls in is included, because a
+          // message can be sent in it after the room was read; one read twice is one version.
+          if (
+            lastMsgId
+              ? compareMessageIds(msg.message_id, lastMsgId) <= 0
+              : msg.send_time < sinceEpoch
+          )
+            continue;
 
           if (!maxMsgId || compareMessageIds(msg.message_id, maxMsgId) > 0)
             maxMsgId = msg.message_id;

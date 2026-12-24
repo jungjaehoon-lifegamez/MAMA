@@ -21,9 +21,12 @@ import {
   type ConnectorConfigLoadResult,
 } from '../connectors/config-loader.js';
 import { ConnectorRegistry } from '../connectors/framework/connector-registry.js';
+import type { ConnectorHealth, IConnector } from '../connectors/framework/types.js';
+import { messageWithCauses } from '../utils/error-message.js';
 import type { TimeZoneSetting } from './timezone.js';
 import {
   PollingScheduler,
+  type PollingSchedulerOptions,
   type RawBatchCommittedCallback,
 } from '../connectors/framework/polling-scheduler.js';
 import {
@@ -62,6 +65,9 @@ export interface ConnectorRuntime {
   readonly scheduler: PollingScheduler;
   readonly enabledConnectorNames: readonly string[];
   readonly channelCounts: Readonly<Record<string, number>>;
+  /** Every enabled connector's health; one that is not running says why. */
+  healthCheckAll(): Promise<Record<string, ConnectorHealth>>;
+  /** Starts what is not running and polls every connector once. */
   pollNow(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -211,83 +217,110 @@ export function connectorLoadPaths(
   };
 }
 
+/**
+ * Starts every enabled connector on its own. Only an invalid configuration fails here: loading,
+ * signing in and polling are network work, so the caller does not wait for them, and one source's
+ * failure is that source's error. A connector that did not start is tried again at its interval.
+ */
 export async function startConnectorRuntime(
   options: ConnectorRuntimeOptions
 ): Promise<ConnectorRuntime> {
   const { config, enabledConnectorNames, pollIntervals } = planConnectors(options);
+  const indexSink =
+    options.rawIndexSink ??
+    (options.coreAdapter === undefined ? undefined : coreIndexSink(options.coreAdapter));
+  if (indexSink === undefined) {
+    throw new Error('Connector runtime requires a core index projection port');
+  }
   const channelConfigs = Object.fromEntries(
     enabledConnectorNames.map((name) => [name, config.config[name]?.channels ?? {}])
   );
   const registry = new ConnectorRegistry();
   const load = options.loadConnector ?? loadConnector;
   const rawStore = options.rawStore ?? new RawStore(options.rawPath);
-  const ownsRawStore = options.rawStore === undefined;
   const clock = options.clock ?? Date.now;
-  const bootstrapNow = clock();
-  const indexSink =
-    options.rawIndexSink ??
-    (options.coreAdapter === undefined ? undefined : coreIndexSink(options.coreAdapter));
-  if (indexSink === undefined) {
-    if (ownsRawStore) rawStore.close();
-    throw new Error('Connector runtime requires a core index projection port');
-  }
+  const recordPollOutcome: PollingSchedulerOptions['recordPollOutcome'] =
+    options.coreAdapter === undefined
+      ? undefined
+      : (name, outcome) => recordConnectorPollOutcome(options.coreAdapter!, name, outcome);
+  const scheduler = new PollingScheduler(rawStore, options.statePath, {
+    rawIndexSink: indexSink,
+    ...(recordPollOutcome === undefined ? {} : { recordPollOutcome }),
+    initialLookbackMs: ONE_DAY_MS,
+    now: clock,
+    initialNow: clock(),
+  });
 
-  try {
-    for (const name of enabledConnectorNames) {
-      const connector = await load(name, config.config[name], connectorLoadPaths(name, options));
+  let stopped = false;
+  /** Why each connector outside the registry is not running. */
+  const notRunning = new Map(enabledConnectorNames.map((name) => [name, 'not started yet']));
+  const start = async (name: string): Promise<void> => {
+    let connector: IConnector | undefined;
+    try {
+      connector = await load(name, config.config[name]!, connectorLoadPaths(name, options));
       await connector.init();
       registry.register(name, connector);
+      notRunning.delete(name);
+    } catch (error) {
+      const message = messageWithCauses(error);
+      notRunning.set(name, message);
+      console.error(`[connectors] ${name} did not start: ${message}`);
+      recordPollOutcome?.(name, { at: clock(), error: message });
+      await connector?.dispose();
     }
+  };
+  const running = new Map<string, Promise<void>>();
+  /** One start-and-poll of a connector at a time; a call during it gets the one in flight. */
+  const tick = (name: string): Promise<void> => {
+    const current = running.get(name);
+    if (current) return current;
+    if (stopped) return Promise.resolve();
+    const work = (async () => {
+      if (!registry.get(name)) await start(name);
+      if (stopped || !registry.get(name)) return;
+      await scheduler.pollConnector(name, registry, channelConfigs, options.acceptSourceDelta);
+    })()
+      .catch((error) => console.error(`[connectors] ${name} failed`, error))
+      .finally(() => running.delete(name));
+    running.set(name, work);
+    return work;
+  };
 
-    const scheduler = new PollingScheduler(rawStore, options.statePath, {
-      rawIndexSink: indexSink,
-      ...(options.coreAdapter === undefined
-        ? {}
-        : {
-            recordPollOutcome: (connectorName, outcome) =>
-              recordConnectorPollOutcome(options.coreAdapter!, connectorName, outcome),
-          }),
-      initialLookbackMs: ONE_DAY_MS,
-      now: clock,
-      initialNow: bootstrapNow,
-    });
-    const accept = options.acceptSourceDelta;
-    await scheduler.pollAll(registry, channelConfigs, accept);
+  const setIntervalFn = options.setInterval ?? setInterval;
+  const clearIntervalFn = options.clearInterval ?? clearInterval;
+  const timers = enabledConnectorNames.map((name) =>
+    setIntervalFn(() => void tick(name), pollIntervals.get(name)!)
+  );
+  const pollNow = async (): Promise<void> => {
+    await Promise.all(enabledConnectorNames.map(tick));
+  };
+  void pollNow();
 
-    const setIntervalFn = options.setInterval ?? setInterval;
-    const clearIntervalFn = options.clearInterval ?? clearInterval;
-    const timers: Array<
-      [ReturnType<typeof setInterval>, (timer: ReturnType<typeof setInterval>) => void]
-    > = [];
-    for (const name of enabledConnectorNames) {
-      const timer = setIntervalFn(
-        () => void scheduler.pollConnector(name, registry, channelConfigs, accept),
-        pollIntervals.get(name)!
-      );
-      timers.push([timer, clearIntervalFn]);
-    }
-
-    let stopped = false;
-    return {
-      registry,
-      scheduler,
-      enabledConnectorNames,
-      channelCounts: Object.fromEntries(
-        enabledConnectorNames.map((name) => [name, Object.keys(channelConfigs[name] ?? {}).length])
+  return {
+    registry,
+    scheduler,
+    enabledConnectorNames,
+    channelCounts: Object.fromEntries(
+      enabledConnectorNames.map((name) => [name, Object.keys(channelConfigs[name] ?? {}).length])
+    ),
+    healthCheckAll: async () => ({
+      ...Object.fromEntries(
+        [...notRunning].map(([name, error]) => [
+          name,
+          { healthy: false, lastPollTime: null, lastPollCount: 0, error },
+        ])
       ),
-      pollNow: () => scheduler.pollAll(registry, channelConfigs, accept),
-      stop: async () => {
-        if (stopped) return;
-        stopped = true;
-        for (const [timer, clear] of timers) clear(timer);
-        await scheduler.stop();
-        await registry.disposeAll();
-        if (ownsRawStore) rawStore.close();
-      },
-    };
-  } catch (error) {
-    await registry.disposeAll();
-    if (ownsRawStore) rawStore.close();
-    throw error;
-  }
+      ...(await registry.healthCheckAll()),
+    }),
+    pollNow,
+    stop: async () => {
+      if (stopped) return;
+      stopped = true;
+      for (const timer of timers) clearIntervalFn(timer);
+      await Promise.all(running.values());
+      await scheduler.stop();
+      await registry.disposeAll();
+      if (options.rawStore === undefined) rawStore.close();
+    },
+  };
 }

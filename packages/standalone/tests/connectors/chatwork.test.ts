@@ -133,6 +133,34 @@ describe('ChatworkConnector', () => {
     await connector.dispose();
   });
 
+  it('reads a message sent in the second a poll started, after its room was read', async () => {
+    let page = [message('101', 20)];
+    const connector = new ChatworkConnector(config, {
+      fetch: async () => new Response(JSON.stringify(page)),
+    });
+    await connector.init();
+    await connector.poll(new Date(0));
+    // The poll above started at 30.2s and read the room; 102 arrived later in second 30.
+    page = [message('101', 20), message('102', 30)];
+    expect((await connector.poll(new Date(30_200))).map((item) => item.sourceId)).toEqual([
+      'room-key:102',
+    ]);
+    // Once its id is known, the id decides alone: nothing older comes back.
+    expect(await connector.poll(new Date(0))).toEqual([]);
+    await connector.dispose();
+  });
+
+  it('includes the boundary second for a room with no message seen yet', async () => {
+    const connector = new ChatworkConnector(config, {
+      fetch: async () => new Response(JSON.stringify([message('101', 29), message('102', 30)])),
+    });
+    await connector.init();
+    expect((await connector.poll(new Date(30_200))).map((item) => item.sourceId)).toEqual([
+      'room-key:102',
+    ]);
+    await connector.dispose();
+  });
+
   it('fails the poll when no room answers, so the scheduler tries them all again', async () => {
     const connector = new ChatworkConnector(
       { ...config, channels: { first: { role: 'hub' }, second: { role: 'hub' } } },

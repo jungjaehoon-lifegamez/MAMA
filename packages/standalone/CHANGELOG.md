@@ -12,6 +12,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A signed-out or rate-limited Claude login pauses delivery, as a Codex one does: messages wait
   unspent, the owner is told once, and the same messages run when the login answers again. Before,
   each message that met it was parked as uncertain and never ran.
+- One source that cannot start no longer stops MAMA from starting, and boot does not wait for the
+  sources' network work. Each connector loads, signs in and polls on its own; a failure is logged,
+  kept as that source's error and shown by `mama status`, and tried again at its next interval.
+  A configuration that is wrong (an unknown source, a bad interval, a vault that holds the wiki)
+  still stops boot, and a stop waits for the work in flight.
+- Chatwork no longer skips a message sent in the second a poll starts, after its room was read: a
+  room's new messages are told by message id, and by whole seconds, with the boundary second
+  included, only while no id is known. Found by reading the code, not observed.
+- A Trello board that cannot be read no longer discards the other boards' changes. They are stored,
+  and the failed board is the source's error and is read again from where it failed.
+- A Kagemusha source reports a tasks table it cannot read, and keeps its messages, instead of
+  hiding the error. A source database without that table is still fine.
 
 ## [0.86.0] - 2026-12-21
 

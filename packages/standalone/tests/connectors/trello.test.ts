@@ -67,9 +67,41 @@ describe('TrelloConnector', () => {
     expect(await connector.poll(new Date('2026-10-02T00:55:00.000Z'))).toEqual(items);
   });
 
-  it('fails the poll when any board fails, returning nothing', async () => {
+  it('keeps the boards it read and reports the ones that failed', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let down = true;
     const channels = Object.fromEntries(
-      ['healthy', 'http', 'caught'].map((id) => [id, { role: 'truth' as const, boardId: id }])
+      ['http', 'healthy', 'caught'].map((id) => [id, { role: 'truth' as const, boardId: id }])
+    );
+    const connector = new TrelloConnector({ ...config, channels }, async (input) => {
+      const url = String(input);
+      if (down && url.includes('/boards/http/')) return new Response(null, { status: 503 });
+      if (down && url.includes('/boards/caught/'))
+        throw new TypeError('fetch failed', { cause: new Error('fixture transport error') });
+      return Response.json([move]);
+    });
+    await connector.init();
+    const since = new Date('2026-10-02T00:55:00.000Z');
+    expect((await connector.poll(since)).map((item) => item.channel)).toEqual(['healthy']);
+    const failure = connector.partialFailure();
+    expect(failure?.error).toContain('skipped Board http: ');
+    expect(failure?.error).toContain('skipped Board caught: fetch failed: fixture transport error');
+    // The scheduler's cursor stays where the failed boards must still be read from.
+    expect(failure?.readFrom).toEqual(since);
+    expect(await connector.healthCheck()).toMatchObject({
+      healthy: false,
+      lastPollCount: 1,
+      error: failure?.error,
+    });
+    down = false;
+    expect(await connector.poll(since)).toHaveLength(3);
+    expect(connector.partialFailure()).toBeUndefined();
+    expect(await connector.healthCheck()).toMatchObject({ healthy: true });
+  });
+
+  it('fails the poll when every board fails', async () => {
+    const channels = Object.fromEntries(
+      ['http', 'caught'].map((id) => [id, { role: 'truth' as const, boardId: id }])
     );
     const connector = new TrelloConnector({ ...config, channels }, async (input) => {
       const url = String(input);
@@ -80,8 +112,9 @@ describe('TrelloConnector', () => {
     });
     await connector.init();
     await expect(connector.poll(new Date(0))).rejects.toThrow(
-      'Trello poll failed for 2 of 3 configured boards; last error: Board caught: fetch failed: fixture transport error'
+      /^Trello poll failed for 2 of 2 configured boards; Board http: .+; Board caught: fetch failed: fixture transport error$/
     );
+    expect(connector.partialFailure()).toBeUndefined();
   });
 
   it('uses separately stored MAMA_TRELLO_KEY and MAMA_TRELLO_TOKEN', async () => {
