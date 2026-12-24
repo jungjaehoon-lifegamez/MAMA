@@ -52,7 +52,10 @@ import {
   projectClaudeNativeTools,
   type ClaudeToolRole,
 } from '../agent/claude-native-tool-policy.js';
-import { ensureMamaMcpConfig } from '../cli/runtime/action-mcp-config.js';
+import {
+  ensureMamaMcpConfig,
+  MAMA_MCP_DESCRIPTION_LENGTH,
+} from '../cli/runtime/action-mcp-config.js';
 import {
   ensureClaudeCallerHook,
   type SandboxNetworkProxy,
@@ -253,6 +256,9 @@ function driverOptions(
     processEnv: {
       ...backendEnvironment(),
       ...(path === undefined ? {} : { PATH: path }),
+      ...(options.backend === 'claude'
+        ? { CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH: String(MAMA_MCP_DESCRIPTION_LENGTH) }
+        : {}),
       // A member's Claude CLI binds its Linux sandbox's bridge sockets in TMPDIR; under the
       // workspace that path passes the 108-byte AF_UNIX limit and no shell starts. The CLI's own
       // short private folder fits, and the sandboxed shell gets CLAUDE_CODE_TMPDIR/claude-<uid>.

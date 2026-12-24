@@ -18,6 +18,12 @@ export interface EnsureMamaMcpConfigResult {
 
 export const MAMA_MCP_SERVER_NAME = 'mama';
 
+/**
+ * How many characters of an MCP tool description Claude Code may pass to the model. Its default is
+ * 4096, which cut the action list in code_act's description.
+ */
+export const MAMA_MCP_DESCRIPTION_LENGTH = 32_000;
+
 /** The built action MCP server beside this module (dist/runtime/action-mcp-server.js). */
 export function resolveActionServerPath(): string {
   return join(__dirname, '..', '..', 'runtime', 'action-mcp-server.js');

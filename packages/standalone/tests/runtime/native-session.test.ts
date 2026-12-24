@@ -778,6 +778,10 @@ describe('one owner native session', () => {
           )
         ).toBe(false);
         expect(received!.processEnv.HOME).toBe(root);
+        // Claude Code would cut code_act's action list at its default of 4096 characters.
+        expect(received!.processEnv.CLAUDE_CODE_MAX_MCP_DESCRIPTION_LENGTH).toBe(
+          backend === 'claude' ? '32000' : undefined
+        );
         expect(received!.deniedReadPaths).toContain(join(root, 'runtime'));
         expect(received!.deniedReadPaths).toContain(join(root, 'custom-key'));
         if (backend === 'claude') {

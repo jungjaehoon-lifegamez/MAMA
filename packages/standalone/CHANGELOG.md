@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Claude sees the whole action list. Claude Code passes the model 4096 characters of a tool
+  description by default, which cut the list in `code_act`; its sessions now allow 32,000.
 - A signed-out or rate-limited Claude login pauses delivery, as a Codex one does: messages wait
   unspent, the owner is told once, and the same messages run when the login answers again. Before,
   each message that met it was parked as uncertain and never ran.

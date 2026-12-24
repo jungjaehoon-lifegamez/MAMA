@@ -7,10 +7,21 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createCatalog, createDispatcher, startRuntime } from '@jungjaehoon/mama-core';
+import {
+  createCatalog,
+  createDispatcher,
+  startRuntime,
+  type DatabaseInstance,
+  type Knowledge,
+} from '@jungjaehoon/mama-core';
 import { createClient } from '@jungjaehoon/mama-core/client/client';
 import type { ActionContract, ActionResult } from '@jungjaehoon/mama-core';
-import { resolveActionServerPath } from '../../src/cli/runtime/action-mcp-config.js';
+import {
+  MAMA_MCP_DESCRIPTION_LENGTH,
+  resolveActionServerPath,
+} from '../../src/cli/runtime/action-mcp-config.js';
+import { createActionSurface } from '../../src/runtime/action-surface.js';
+import { createTimeZoneSetting } from '../../src/runtime/timezone.js';
 import { CODE_ACT_CONTRACT } from '../../src/api/code-act-actions.js';
 import { handleRequest } from '../../src/runtime/action-mcp-server.js';
 import { actionMcpSession } from '../helpers/action-mcp-session.js';
@@ -188,6 +199,35 @@ describe('mama action MCP server — handleRequest unit surface', () => {
         { client: { describe: async () => contracts.slice(0, 2) } as never }
       )
     ).rejects.toThrow('code_act is not granted');
+  });
+
+  it('fits every action of a fully configured product in the description Claude may read', async () => {
+    const { catalog } = createActionSurface({
+      timeZone: createTimeZoneSetting('UTC'),
+      runtimeRoot: '/tmp/mama-test-runtime',
+      configPath: '/tmp/mama-test-config.yaml',
+      isOwnerMessageTurn: () => true,
+      adapter: { prepare: () => ({ all: () => [] }) } as unknown as DatabaseInstance,
+      knowledge: {} as Knowledge,
+      ownerPrincipalId: 'owner-test',
+      agentId: 'agent-test',
+      judge: { ask: async () => ({}) },
+      ownerMessages: { exchanges: () => [] },
+      attachmentPorts: { telegram: () => null, slack: () => null, discord: () => null },
+      driveDelivery: {
+        workspaceDir: '/tmp/ws',
+        stagingDir: '/tmp/outgoing',
+        delivery: { folder: 'folder_test_0123456789', readers: [{ domain: 'example.test' }] },
+      } as never,
+    });
+    const response = await handleRequest(
+      { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+      { client: { describe: async () => catalog.list() } as never }
+    );
+    const [tool] = (response?.result as { tools: Array<{ description: string }> }).tools;
+    // Claude Code's own default, which cut this list.
+    expect(tool!.description.length).toBeGreaterThan(4096);
+    expect(tool!.description.length).toBeLessThanOrEqual(MAMA_MCP_DESCRIPTION_LENGTH);
   });
 
   it('marks a code_act script that threw as a failed call', async () => {
