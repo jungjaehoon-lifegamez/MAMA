@@ -93,6 +93,7 @@ describe('personal source access', () => {
     resolvePrincipalAccess(principalId, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: `agent-${principalId}`,
       ...(room === undefined ? {} : { room }),
     });

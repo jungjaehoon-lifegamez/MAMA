@@ -8,13 +8,13 @@
  * call that lands before route init fails loud instead of reading an unbound
  * store.
  */
-import type { ActionRegistration } from '@jungjaehoon/mama-core';
 import { readBoardView, type BoardSlots } from '../operator/board-read-views.js';
 import {
   buildReportPublishToolContract,
   htmlUsesBoardVocabulary,
 } from '../operator/board-slot-instructions.js';
 import type { ReportPublishResult, ReportUpdateOptions } from './report-handler.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export type ReportPublisher = (
   slots: Record<string, string>,
@@ -43,9 +43,11 @@ function reportFailure(code: string, message: string): Error {
   return error;
 }
 
-export function reportActionRegistrations(ports: ReportPorts): ActionRegistration[] {
+export function reportActionRegistrations(ports: ReportPorts): ProductRegistration[] {
   return [
     {
+      callers: ['common', 'owner_dm'],
+      quotesExternalText: true,
       contract: {
         name: 'report.read',
         summary:
@@ -78,6 +80,8 @@ export function reportActionRegistrations(ports: ReportPorts): ActionRegistratio
       },
     },
     {
+      callers: ['common'],
+      quotesExternalText: false,
       contract: {
         name: 'report.publish',
         recallableWrite: true,

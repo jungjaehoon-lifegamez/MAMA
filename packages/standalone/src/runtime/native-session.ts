@@ -218,15 +218,17 @@ function toolContext(value: HostExecutionContext | null): {
 
 function modelToolResult(
   name: string,
+  quotesExternalText: boolean,
   result: Awaited<ReturnType<ActionSurface['hostToolCall']>>
 ): unknown {
+  const modelData = (data: unknown) => (quotesExternalText ? untrustedToolData(name, data) : data);
   if (result.status === 'completed') {
-    return { success: true, data: untrustedToolData(name, result.data) };
+    return { success: true, data: modelData(result.data) };
   }
   return {
     success: false,
     status: result.status,
-    error: untrustedToolData(name, result.error),
+    error: modelData(result.error),
   };
 }
 
@@ -635,6 +637,7 @@ export function createNativeSession(options: NativeSessionOptions): NativeSessio
       }
       return modelToolResult(
         name,
+        options.actionSurface.catalog.quotesExternalText(name),
         await options.actionSurface.hostToolCall(name, input, facts.gatewayCallId, {
           ...(options.principal === undefined ? {} : { access: options.principal.prepareAccess() }),
           session: {

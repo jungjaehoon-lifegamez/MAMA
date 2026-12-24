@@ -6,16 +6,13 @@
  */
 import { mkdirSync, rmSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
-import {
-  createPrincipalRepository,
-  type ActionContext,
-  type ActionRegistration,
-} from '@jungjaehoon/mama-core';
+import { createPrincipalRepository, type ActionContext } from '@jungjaehoon/mama-core';
 import type { DatabaseInstance } from '@jungjaehoon/mama-core/db-manager';
 
 import { execGwsAsync, type GwsCallOptions } from '../connectors/framework/gws-utils.js';
 import { safeFileName } from './attachment-actions.js';
 import { holdsOwnerRole } from '../runtime/owner-authority.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export type GwsCall = (args: string[], options?: GwsCallOptions) => Promise<unknown>;
 
@@ -115,7 +112,7 @@ function fileView(file: DriveFile) {
   };
 }
 
-export function driveActionRegistrations(ports: DriveActionPorts): ActionRegistration[] {
+export function driveActionRegistrations(ports: DriveActionPorts): ProductRegistration[] {
   let principals: ReturnType<typeof createPrincipalRepository> | undefined;
   const gws = ports.gws ?? execGwsAsync;
   /**
@@ -173,6 +170,8 @@ export function driveActionRegistrations(ports: DriveActionPorts): ActionRegistr
 
   return [
     {
+      callers: ['common', 'owner_dm'],
+      quotesExternalText: true,
       contract: {
         name: 'drive.read',
         readsConnector: { fixed: 'drive' },
@@ -310,6 +309,8 @@ export function driveActionRegistrations(ports: DriveActionPorts): ActionRegistr
       },
     },
     {
+      callers: ['common', 'owner_dm'],
+      quotesExternalText: true,
       contract: {
         name: 'drive.download',
         readsConnector: { fixed: 'drive' },

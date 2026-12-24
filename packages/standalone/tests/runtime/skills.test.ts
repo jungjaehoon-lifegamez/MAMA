@@ -255,6 +255,7 @@ it('deduplicates owner-role shared workflows before the ten session-start decisi
   const access = resolvePrincipalAccess(f.managingOwner, {
     adapter: f.runtime.database.adapter,
     ownerAccess: f.runtime.surface.ownerAccess,
+    actionsFor: f.runtime.surface.catalog.actionsFor,
     agentId: 'fixture-agent',
   });
   const save = async (topic: string, kind: string) =>

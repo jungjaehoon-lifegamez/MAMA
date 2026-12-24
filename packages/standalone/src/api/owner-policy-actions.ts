@@ -1,7 +1,6 @@
 import {
   saveJudgmentRecord,
   type ActionContext,
-  type ActionRegistration,
   type DatabaseInstance,
 } from '@jungjaehoon/mama-core';
 import { ownerSpeaking, POLICY_UPDATE_ACTION } from '../runtime/owner-authority.js';
@@ -10,6 +9,7 @@ import {
   readOwnerPolicy,
   replaceOwnerPolicy,
 } from '../runtime/owner-policy.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export interface OwnerPolicyActionPorts {
   runtimeRoot: string;
@@ -43,7 +43,7 @@ function latestRevision(ports: OwnerPolicyActionPorts): { id: string; text: stri
 
 export function ownerPolicyActionRegistrations(
   ports: OwnerPolicyActionPorts
-): ActionRegistration[] {
+): ProductRegistration[] {
   let updating = false;
   const revision = async (
     text: string,
@@ -77,6 +77,8 @@ export function ownerPolicyActionRegistrations(
   };
   return [
     {
+      callers: ['common', 'common_room'],
+      quotesExternalText: false,
       contract: {
         name: 'manage.policy.read',
         summary:
@@ -101,6 +103,8 @@ export function ownerPolicyActionRegistrations(
       },
     },
     {
+      callers: ['common', 'common_room'],
+      quotesExternalText: false,
       contract: {
         name: POLICY_UPDATE_ACTION,
         recallableWrite: true,

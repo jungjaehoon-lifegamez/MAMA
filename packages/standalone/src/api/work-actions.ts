@@ -1,6 +1,6 @@
 import { invalidInput } from '../utils/invalid-input.js';
 import { createHash } from 'node:crypto';
-import type { ActionContext, ActionRegistration, ActionSchemaObject } from '@jungjaehoon/mama-core';
+import type { ActionContext, ActionSchemaObject } from '@jungjaehoon/mama-core';
 import type { TimeZoneSetting } from '../runtime/timezone.js';
 import { epochAtLocalDateTime, localDateKey } from '../runtime/timezone.js';
 import { recordLinkSchema, scopeRefSchema } from '@jungjaehoon/mama-core/api/catalog';
@@ -15,6 +15,7 @@ import {
   type ReviseWorkCommand,
   type WorkRead,
 } from '@jungjaehoon/mama-core/knowledge';
+import { EVERY_CONVERSATION, type ProductRegistration } from './action-rights.js';
 
 export interface WorkPorts {
   knowledge: Pick<Knowledge, 'createWork' | 'reviseWork' | 'readWork' | 'appendLink' | 'findLink'>;
@@ -1177,9 +1178,11 @@ export async function runWorkListView(
 /** Archive callers used this name; keep the carried view contract name at the action boundary. */
 export const runTaskListView = runWorkListView;
 
-export function workListActionRegistrations(ports: WorkListPorts): ActionRegistration[] {
+export function workListActionRegistrations(ports: WorkListPorts): ProductRegistration[] {
   return [
     {
+      callers: EVERY_CONVERSATION,
+      quotesExternalText: false,
       contract: {
         name: 'work.list',
         summary:
@@ -1603,9 +1606,11 @@ export function assertReplayEventDatetime(
   }
 }
 
-export function minimalWorkActionRegistrations(ports: WorkPorts): ActionRegistration[] {
+export function minimalWorkActionRegistrations(ports: WorkPorts): ProductRegistration[] {
   return [
     {
+      callers: ['common', 'common_room', 'room'],
+      quotesExternalText: false,
       contract: {
         name: 'work.create',
         recallableWrite: true,
@@ -1639,6 +1644,8 @@ export function minimalWorkActionRegistrations(ports: WorkPorts): ActionRegistra
       },
     },
     {
+      callers: ['common', 'common_room', 'room'],
+      quotesExternalText: false,
       contract: {
         name: 'work.revise',
         recallableWrite: true,
@@ -1772,8 +1779,10 @@ function headRecord(
   return { kind: 'memory', id: item.latestJudgmentRef.id };
 }
 
-export function workLinkRegistration(ports: WorkPorts): ActionRegistration {
+export function workLinkRegistration(ports: WorkPorts): ProductRegistration {
   return {
+    callers: ['common', 'common_room', 'room'],
+    quotesExternalText: false,
     contract: {
       name: 'work.link',
       recallableWrite: true,

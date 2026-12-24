@@ -1,5 +1,4 @@
 /** Wiki actions bind native owner calls to the configured vault and file publisher. */
-import type { ActionRegistration } from '@jungjaehoon/mama-core';
 import {
   listWikiPages,
   normalizeWikiRelativePath,
@@ -18,6 +17,7 @@ import {
   type WikiPublishAdapter,
 } from '../wiki-artifacts/wiki-publish-adapter.js';
 import type { WikiPagePublisher, WikiPublishPageInput } from '../wiki-artifacts/types.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export interface WikiVaultBinding {
   path: string;
@@ -48,9 +48,11 @@ function requireVault(ports: WikiPorts): WikiVaultBinding {
   return ports.vault;
 }
 
-export function wikiActionRegistrations(ports: WikiPorts): ActionRegistration[] {
+export function wikiActionRegistrations(ports: WikiPorts): ProductRegistration[] {
   return [
     {
+      callers: ['common'],
+      quotesExternalText: false,
       contract: {
         name: 'manage.wiki.publish',
         recallableWrite: true,
@@ -122,6 +124,8 @@ export function wikiActionRegistrations(ports: WikiPorts): ActionRegistration[] 
       },
     },
     {
+      callers: ['common'],
+      quotesExternalText: false,
       contract: {
         name: 'manage.wiki.update',
         recallableWrite: true,
@@ -248,6 +252,8 @@ export function wikiActionRegistrations(ports: WikiPorts): ActionRegistration[] 
       },
     },
     {
+      callers: ['common'],
+      quotesExternalText: false,
       contract: {
         name: 'manage.wiki.move',
         summary: `Move or rename wiki pages: moves lists up to ${WIKI_MOVE_MAX} {from, to} relative .md paths, and folders are made as needed. The batch moves all or none: a missing from, a to that exists, a path used twice and index.md/log.md are refused. Links to a moved page are not rewritten; fix the pages that link to it (Home.md) with manage.wiki.update.`,
@@ -293,6 +299,8 @@ export function wikiActionRegistrations(ports: WikiPorts): ActionRegistration[] 
       },
     },
     {
+      callers: ['common'],
+      quotesExternalText: true,
       contract: {
         name: 'manage.wiki.read',
         summary:

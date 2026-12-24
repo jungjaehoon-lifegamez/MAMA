@@ -4,7 +4,7 @@
  * stores it, and sends the owner a card rendered from the stored input. Deciding is the owner's,
  * by the card's buttons; nothing here runs the write.
  */
-import type { ActionCatalog, ActionRegistration } from '@jungjaehoon/mama-core';
+import type { ActionCatalog } from '@jungjaehoon/mama-core';
 import { validateInput } from '@jungjaehoon/mama-core/api/dispatch';
 import {
   APPROVAL_EXPIRY_MS,
@@ -18,6 +18,7 @@ import {
   type ApprovalCardRenderer,
 } from '../runtime/approval-cards.js';
 import { TELEGRAM_MAX_MESSAGE_LENGTH } from '../gateways/telegram-format.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export const APPROVAL_PROPOSE_ACTION = 'approval.propose';
 
@@ -75,9 +76,11 @@ function failure(name: string, message: string, code: 'invalid_input' | 'denied'
   return Object.assign(new Error(message), { name, code });
 }
 
-export function approvalActionRegistrations(ports: ApprovalActionPorts): ActionRegistration[] {
+export function approvalActionRegistrations(ports: ApprovalActionPorts): ProductRegistration[] {
   return [
     {
+      callers: ['common', 'owner_dm'],
+      quotesExternalText: false,
       contract: {
         name: APPROVAL_PROPOSE_ACTION,
         summary:

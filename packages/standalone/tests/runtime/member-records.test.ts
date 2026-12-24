@@ -214,6 +214,7 @@ async function setup(toolsRoot?: string) {
             : resolvePrincipalAccess(principalId, {
                 adapter: f.runtime.database.adapter,
                 ownerAccess: f.runtime.surface.ownerAccess,
+                actionsFor: f.runtime.surface.catalog.actionsFor,
                 agentId: 'fixture-agent',
               }),
         session: { sourceMessageRef: ref, ...extra },
@@ -854,6 +855,7 @@ it('erases after settlement, preserves owner and shared rows, receipts counts an
       access: resolvePrincipalAccess(f.member, {
         adapter: db,
         ownerAccess: f.runtime.surface.ownerAccess,
+        actionsFor: f.runtime.surface.catalog.actionsFor,
         agentId: 'fixture-agent',
       }),
     }
@@ -1653,6 +1655,7 @@ it('refuses inactive and unregistered principals and accepts no principal parame
               ...resolvePrincipalAccess('owner', {
                 adapter: f.runtime.database.adapter,
                 ownerAccess: f.runtime.surface.ownerAccess,
+                actionsFor: f.runtime.surface.catalog.actionsFor,
                 agentId: 'fixture',
               }),
               principalId: id,

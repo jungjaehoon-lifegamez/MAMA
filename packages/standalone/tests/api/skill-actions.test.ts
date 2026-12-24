@@ -61,6 +61,7 @@ describe('scoped skills through the product dispatcher', () => {
       : resolvePrincipalAccess(id, {
           adapter: db.adapter,
           ownerAccess: surface.ownerAccess,
+          actionsFor: surface.catalog.actionsFor,
           agentId: 'fixture-agent',
         });
   const call = (action: string, input: unknown, id = a, message = true, sender = owner) => {

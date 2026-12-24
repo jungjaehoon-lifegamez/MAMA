@@ -117,6 +117,7 @@ describe('P10.1 owner authority in a personal member DM', () => {
     resolvePrincipalAccess(principalId, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: `agent-${principalId}`,
     });
   const call = (action: string, input: unknown, principalId = person) =>
@@ -430,6 +431,7 @@ describe('owner rules reach the personal DM session', () => {
           access: resolvePrincipalAccess(principalId, {
             adapter: f.runtime.database.adapter,
             ownerAccess: f.runtime.surface.ownerAccess,
+            actionsFor: f.runtime.surface.catalog.actionsFor,
             agentId: `agent-${principalId}`,
           }),
           session: { sourceMessageRef: 'telegram:fixture:rule' },

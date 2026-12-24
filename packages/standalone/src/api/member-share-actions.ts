@@ -1,8 +1,8 @@
 import {
+  type ActionRegistration,
   createPrincipalRepository,
   readMemoryRecordById,
   saveJudgmentRecord,
-  type ActionRegistration,
   type DatabaseInstance,
   type JudgmentAccess,
   type MemoryRecord,
@@ -16,6 +16,7 @@ import {
 } from '../runtime/owner-authority.js';
 import { roomChannel } from '../runtime/principal-access.js';
 import { invalidInput } from '../utils/invalid-input.js';
+import type { ProductRegistration } from './action-rights.js';
 
 interface MemberSharePorts {
   adapter: DatabaseInstance;
@@ -104,9 +105,11 @@ function revisionText(record: MemoryRecord) {
   };
 }
 
-export function memberShareActionRegistrations(ports: MemberSharePorts): ActionRegistration[] {
+export function memberShareActionRegistrations(ports: MemberSharePorts): ProductRegistration[] {
   return [
     {
+      callers: ['owner_dm', 'member_dm'],
+      quotesExternalText: false,
       contract: {
         name: 'memory.share',
         recallableWrite: true,

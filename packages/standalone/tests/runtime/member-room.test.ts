@@ -207,6 +207,7 @@ it('resolves action socket calls in the active room and rechecks revoked grants'
   const access = resolvePrincipalAccess(f.member, {
     adapter: f.runtime.database.adapter,
     ownerAccess: f.runtime.surface.ownerAccess,
+    actionsFor: f.runtime.surface.catalog.actionsFor,
     agentId: `member-agent:${f.member}`,
   });
   const facts = f.socketOptions.sessionFacts!(access, { session: {}, credential: '' } as never);

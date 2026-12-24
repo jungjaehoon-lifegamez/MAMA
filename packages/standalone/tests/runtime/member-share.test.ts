@@ -51,6 +51,7 @@ describe('P2b member share through the product catalog and real dispatcher', () 
     resolvePrincipalAccess(principalId, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: 'fixture-agent',
     });
   const turn = (principalId = a): ActionContext => ({

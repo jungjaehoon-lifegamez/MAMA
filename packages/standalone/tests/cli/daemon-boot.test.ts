@@ -580,13 +580,17 @@ describe('daemon bootstrap', () => {
       expect(result.isError).toBeUndefined();
       const payload = JSON.parse(result.content[0]!.text) as {
         success: boolean;
-        data: { commitmentId: string };
+        data: string;
       };
       expect(payload.success).toBe(true);
+      // Whatever this server returns to the model is quoted.
+      const created = JSON.parse(payload.data.split('\n').at(-2)!) as {
+        commitmentId: string;
+      };
       const readBack = await daemon.owner.surface.hostToolCall(
         'work.show',
         {
-          commitmentId: payload.data.commitmentId,
+          commitmentId: created.commitmentId,
         },
         'fixture-readback'
       );
@@ -594,7 +598,7 @@ describe('daemon bootstrap', () => {
       expect(readBack.data).toMatchObject({
         items: [
           {
-            commitmentId: payload.data.commitmentId,
+            commitmentId: created.commitmentId,
             values: { title: 'Fixture work' },
           },
         ],

@@ -584,6 +584,7 @@ export async function createOwnerRuntime(options: OwnerRuntimeOptions): Promise<
         : resolvePrincipalAccess(target.principalId, {
             adapter: database.adapter,
             ownerAccess: surface.ownerAccess,
+            actionsFor: surface.catalog.actionsFor,
             agentId: memberAgentId(target.principalId),
             room: target.room,
             commonChannelId: options.commonChannelId,

@@ -100,6 +100,7 @@ function textResult(value: unknown, isError: boolean): ToolResult {
   };
 }
 
+/** The one tool is code_act, whose registration quotes external text: every result is quoted. */
 function resultContent(name: string, result: ActionResult): ToolResult {
   if (result.status === 'completed') {
     // A code_act script that threw completes as an action but failed as a call.

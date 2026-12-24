@@ -127,7 +127,7 @@ describe('mama action MCP server — credential rotation', () => {
       );
       expect(payload).toEqual({
         success: true,
-        data: { input: { value: 'fixture' }, principalId: 'owner' },
+        data: expect.stringContaining('{"input":{"value":"fixture"},"principalId":"owner"}'),
       });
       expect(JSON.stringify(called).includes(readFileSync(credentialPath, 'utf8').trim())).toBe(
         false
@@ -267,10 +267,11 @@ describe('mama action MCP server — handleRequest unit surface', () => {
       { action: 'work.create', input: { topic: 't' }, session: { nativeCaller: parentCaller } },
     ]);
     const content = (response?.result as { content: Array<{ text: string }> }).content;
-    expect(JSON.parse(content[0].text)).toEqual({
-      success: true,
-      data: { commitmentId: 'c1' },
-    });
+    const { success, data } = JSON.parse(content[0].text);
+    expect(success).toBe(true);
+    // Every result of this server is quoted: its one tool returns whatever a script read.
+    expect(data).toContain('<<<UNTRUSTED-CONTENT source=work.create>>>');
+    expect(data).toContain('{"commitmentId":"c1"}');
     expect((response?.result as { isError?: boolean }).isError).toBeUndefined();
   });
 
@@ -292,7 +293,7 @@ describe('mama action MCP server — handleRequest unit surface', () => {
     const payload = JSON.parse(result.content[0].text) as Record<string, unknown>;
     expect(payload.success).toBe(false);
     expect(payload.status).toBe('failed');
-    expect((payload.error as { code: string }).code).toBe('UNKNOWN');
+    expect(payload.error).toContain('"code":"UNKNOWN"');
   });
 
   it('a missing tool name fails closed; notifications get no reply', async () => {

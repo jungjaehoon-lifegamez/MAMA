@@ -4,7 +4,7 @@
  * before any turn sees it, so no input here ever carries one. The common session posts with the
  * install's accounts (auth.env), which are set on the machine.
  */
-import type { ActionContext, ActionRegistration } from '@jungjaehoon/mama-core';
+import type { ActionContext } from '@jungjaehoon/mama-core';
 
 import {
   PERSONAL_ACCOUNT_SERVICES,
@@ -12,6 +12,7 @@ import {
   type AccountService,
   type AccountStore,
 } from '../runtime/account-store.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export interface AccountActionPorts {
   ownerPrincipalId: string;
@@ -40,9 +41,11 @@ const service = (kinds: readonly string[]) =>
     properties: { service: { type: 'string', enum: [...kinds] } },
   }) as const;
 
-export function accountActionRegistrations(ports: AccountActionPorts): ActionRegistration[] {
+export function accountActionRegistrations(ports: AccountActionPorts): ProductRegistration[] {
   return [
     {
+      callers: ['owner_dm'],
+      quotesExternalText: false,
       contract: {
         name: 'account.connect',
         summary:
@@ -63,6 +66,8 @@ export function accountActionRegistrations(ports: AccountActionPorts): ActionReg
       },
     },
     {
+      callers: ['owner_dm'],
+      quotesExternalText: false,
       contract: {
         name: 'account.disconnect',
         summary:
@@ -78,6 +83,8 @@ export function accountActionRegistrations(ports: AccountActionPorts): ActionReg
       },
     },
     {
+      callers: ['owner_dm'],
+      quotesExternalText: false,
       contract: {
         name: 'account.list',
         summary: 'Your own connected accounts: service, account id, name and when connected.',

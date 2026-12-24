@@ -1,6 +1,12 @@
 import type { MailboxRow } from '@jungjaehoon/mama-core/runtime/mailbox';
 import { createSkillStore, type SkillPaths, type SkillStore } from './skills.js';
 import { skillActionRegistrations } from '../api/skill-actions.js';
+import {
+  createProductCatalog,
+  EVERY_CONVERSATION,
+  type ActionRights,
+  type ProductCatalog,
+} from '../api/action-rights.js';
 import { memberNoticeRegistrations, type MemberNoticePorts } from '../api/member-notice-actions.js';
 import {
   createPersonalNoticeStore,
@@ -10,7 +16,7 @@ import {
 import { documentActionRegistrations, type DocumentActionPorts } from '../api/document-actions.js';
 import { StimulusQuarantine } from '@jungjaehoon/mama-core/runtime/runtime';
 import { createPersonalJobStore, type PersonalJobStore } from './personal-jobs.js';
-import { personalJobRegistrations, PERSONAL_JOB_ACTIONS } from '../api/personal-job-actions.js';
+import { personalJobRegistrations } from '../api/personal-job-actions.js';
 import {
   createMemberEnrollment,
   type MemberEnrollmentPorts,
@@ -18,7 +24,6 @@ import {
 } from '../api/member-enrollment.js';
 import {
   memberLifecycleRegistrations,
-  MEMBER_MANAGEMENT_ACTIONS,
   type MemberLifecyclePorts,
   type MemberManagementContext,
 } from '../api/member-lifecycle.js';
@@ -31,7 +36,6 @@ import {
   appendOperationToolTrace,
   appendToolTrace,
   coreActionRegistrations,
-  createCatalog,
   createDispatcher,
   createPrincipalRepository,
   isErasedRecord,
@@ -112,96 +116,34 @@ import { createPersonalSourceStore } from './personal-source-store.js';
 
 import { currentMemoryReads } from './current-memory.js';
 
-const OWNER_ACTIONS = [
-  'skill.list',
-  'skill.read',
-  'skill.publish',
-  'skill.unpublish',
-  'member.directory',
-  'member.notice',
-  'document.render',
-  'code_act',
-  'graph.query',
-  'source.search',
-  'source.recent',
-  'schedule.upcoming',
-  'source.read',
-  'trello.read',
-  'drive.read',
-  'drive.download',
-  'google.read',
-  'google.calendar.write',
-  'chatwork.message.send',
-  'slack.message.send',
-  'approval.propose',
-  'judge',
-  'owner.timezone.set',
-  ...MEMBER_MANAGEMENT_ACTIONS,
-  'manage.member.enroll',
-  'owner.messages',
-  'memory.checkpoint.list',
-  'memory.checkpoint.save',
-  'work.create',
-  'work.revise',
-  'work.link',
-  'work.list',
-  'work.show',
-  'work.no_update',
-  'help',
-  'memory.save',
-  'memory.search',
-  'memory.read:provenance',
-  'memory.read:record',
-  'memory.read:timeline',
-  'memory.retire',
-  'report.read',
-  'report.publish',
-  'manage.wiki.move',
-  'manage.policy.read',
-  'manage.policy.update',
-  'manage.wiki.publish',
-  'manage.wiki.read',
-  'manage.wiki.update',
-  'source.attachment.list',
-  'source.attachment.download',
-  'deliver.telegram.file',
-  'deliver.discord.file',
-  'deliver.slack.file',
-  'deliver.drive.file',
-] as const;
-
-/** The member role: Telegram file delivery honours the caller's DM. Exact catalog names only. */
-export const MEMBER_ACTIONS = [
-  'skill.list',
-  'skill.read',
-  'document.render',
-  ...PERSONAL_JOB_ACTIONS,
-  'graph.query',
-  'work.list',
-  'work.show',
-  'memory.search',
-  'memory.read:provenance',
-  'memory.read:record',
-  'memory.read:timeline',
-  'source.search',
-  'source.read',
-  'source.recent',
-  'source.attachment.list',
-  'source.attachment.download',
-  'deliver.telegram.file',
-  'trello.read',
-  'schedule.upcoming',
-  'judge',
-  'memory.save',
-  'memory.share',
-  'records.export',
-  'records.erase',
-  'memory.retire',
-  'memory.checkpoint.list',
-  'memory.checkpoint.save',
-  'help',
-  'code_act',
-] as const;
+/** The core actions the product offers, and what each registration would state were it the
+ * product's own. Core's other actions are not offered. */
+const CORE_ACTIONS: Readonly<Record<string, ActionRights>> = {
+  // Graph and provenance reads do not know a room's enrollment floor; its source reads apply it.
+  'graph.query': { callers: ['common', 'owner_dm', 'member_dm'], quotesExternalText: false },
+  // The cited source messages behind a memory, checked against the caller's source-read
+  // authority: a fact found by memory.search is traced to its evidence in one call.
+  'memory.read:provenance': {
+    callers: ['common', 'owner_dm', 'member_dm'],
+    quotesExternalText: true,
+  },
+  'memory.save': { callers: EVERY_CONVERSATION, quotesExternalText: false },
+  'memory.search': { callers: EVERY_CONVERSATION, quotesExternalText: false },
+  'memory.read:record': { callers: EVERY_CONVERSATION, quotesExternalText: false },
+  // What was written when: the owner looks back over what was saved, in chat or the viewer.
+  'memory.read:timeline': { callers: EVERY_CONVERSATION, quotesExternalText: false },
+  'memory.retire': { callers: EVERY_CONVERSATION, quotesExternalText: false },
+  // The agent's hand-off for a later session, shown in its [session_start]; a room keeps none.
+  'memory.checkpoint.list': {
+    callers: ['common', 'owner_dm', 'member_dm'],
+    quotesExternalText: false,
+  },
+  'memory.checkpoint.save': {
+    callers: ['common', 'owner_dm', 'member_dm'],
+    quotesExternalText: false,
+  },
+  'work.show': { callers: EVERY_CONVERSATION, quotesExternalText: false },
+};
 
 export interface HostToolDefinition {
   name: string;
@@ -272,7 +214,8 @@ export interface ActionSurface {
     modelRunId: string,
     access?: JudgmentAccess
   ): ReturnType<typeof createNativeToolTraceObserver>;
-  catalog: ReturnType<typeof createCatalog>;
+  /** Every registration, with the conversations that may call it (action-rights.ts). */
+  catalog: ProductCatalog;
   dispatch: ActionDispatcher;
   ownerAccess: JudgmentAccess;
   approvalStore: ApprovalStore;
@@ -328,6 +271,7 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
     isOwnerMessageTurn: options.isOwnerMessageTurn,
     commonChannelId: options.commonChannelId,
     ownerAccess: () => ownerAccess,
+    actionsFor: (caller) => catalog.actionsFor(caller),
     ports: options.memberEnrollment,
     directoryChange: memberDirectoryChange,
   });
@@ -377,24 +321,7 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
           },
         }),
   })
-    .filter(({ contract }) =>
-      [
-        'graph.query',
-        'memory.save',
-        'memory.search',
-        // The cited source messages behind a memory, checked against the caller's source-read
-        // authority: a fact found by memory.search is traced to its evidence in one call.
-        'memory.read:provenance',
-        'memory.read:record',
-        // What was written when: the owner looks back over what was saved, in chat or the viewer.
-        'memory.read:timeline',
-        'memory.retire',
-        'memory.checkpoint.list',
-        // The agent's hand-off for a later session, shown in its [session_start] as Kagemusha's is.
-        'memory.checkpoint.save',
-        'work.show',
-      ].includes(contract.name)
-    )
+    .filter(({ contract }) => Object.hasOwn(CORE_ACTIONS, contract.name))
     // Only an owner-chat turn changes an owner rule (owner-authority.ts); a member's own chat
     // changes only its own records (member-share-actions.ts).
     .map((registration) =>
@@ -411,7 +338,11 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
             options.ownerPrincipalId
           )
         : currentMemoryReads(options.adapter, registration)
-    );
+    )
+    .map((registration) => ({
+      ...registration,
+      ...CORE_ACTIONS[registration.contract.name]!,
+    }));
   const reportSseClients = options.reportSseClients ?? new Set<ServerResponse>();
   const reportPorts = {
     ...(options.reportStore === undefined || options.reportStore === null
@@ -437,6 +368,7 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
     adapter: options.adapter,
     ownerPrincipalId: options.ownerPrincipalId,
     ownerAccess: () => ownerAccess,
+    actionsFor: (caller) => catalog.actionsFor(caller),
     isOwnerMessageTurn: options.isOwnerMessageTurn,
     commonChannelId: options.commonChannelId,
     timeZone: options.timeZone,
@@ -557,6 +489,7 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
       adapter: options.adapter,
       ownerPrincipalId: options.ownerPrincipalId,
       ownerAccess: () => ownerAccess,
+      actionsFor: (caller) => catalog.actionsFor(caller),
       timeZone: options.timeZone,
       notices: options.memberNotices,
       read: readNoticeRef,
@@ -757,7 +690,7 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
     // through the dispatcher below, so each is granted and traced as the caller's.
     codeAct,
   ];
-  const catalog = createCatalog(registrations);
+  const catalog = createProductCatalog(registrations);
   const observeCall: NonNullable<DispatcherOptions['observeCall']> = async ({
     action,
     operationId,
@@ -854,16 +787,7 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
     connectorWideRead: (options.connectors ?? OWNER_CONNECTORS).filter(
       (source) => source !== 'chat'
     ),
-    // The grant follows the same wiring as the registrations above.
-    actions: OWNER_ACTIONS.filter((name) => {
-      const messenger = /^deliver\.(telegram|discord|slack)\.file$/.exec(name)?.[1] as
-        | 'telegram'
-        | 'discord'
-        | 'slack'
-        | undefined;
-      if (name === 'deliver.drive.file') return options.driveDelivery !== undefined;
-      return messenger === undefined || options.attachmentPorts?.[messenger] !== undefined;
-    }),
+    actions: catalog.actionsFor('common'),
   };
 
   return {
@@ -1014,4 +938,4 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
   };
 }
 
-export { OWNER_ACTIONS, OWNER_CONNECTORS };
+export { OWNER_CONNECTORS };

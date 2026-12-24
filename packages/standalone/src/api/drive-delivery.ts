@@ -8,12 +8,13 @@
 import { createHash } from 'node:crypto';
 import { closeSync, mkdirSync, openSync, rmSync, writeSync } from 'node:fs';
 import { basename, extname, join, resolve } from 'node:path';
-import type { ActionContext, ActionRegistration } from '@jungjaehoon/mama-core';
+import type { ActionContext } from '@jungjaehoon/mama-core';
 
 import { execGwsAsync } from '../connectors/framework/gws-utils.js';
 import type { DriveReader, W1DriveDeliveryConfig } from '../runtime/config.js';
 import { ownerOnly, type GwsCall } from './drive-actions.js';
 import { openWorkspaceFile, readWorkspaceFile } from './file-delivery.js';
+import type { ProductRegistration } from './action-rights.js';
 
 /** The largest owner file so far was 257 MB (2026-10-05); 2 GiB stays near ten minutes. */
 export const DRIVE_DELIVERY_MAX_BYTES = 2 * 1024 * 1024 * 1024;
@@ -64,7 +65,7 @@ async function stage(fd: number, target: string): Promise<{ md5: string; sha256:
   return { md5: md5.digest('hex'), sha256: sha256.digest('hex') };
 }
 
-export function driveDeliveryActionRegistrations(ports: DriveDeliveryPorts): ActionRegistration[] {
+export function driveDeliveryActionRegistrations(ports: DriveDeliveryPorts): ProductRegistration[] {
   const gws = ports.gws ?? execGwsAsync;
   const { folder, readers } = ports.delivery;
   // One delivery per operation at a time: a retry that arrives while the first attempt is still
@@ -178,6 +179,8 @@ export function driveDeliveryActionRegistrations(ports: DriveDeliveryPorts): Act
   };
   return [
     {
+      callers: ['common'],
+      quotesExternalText: false,
       contract: {
         name: 'deliver.drive.file',
         summary:

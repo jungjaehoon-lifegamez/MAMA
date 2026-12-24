@@ -1,10 +1,10 @@
 import { invalidInput } from '../utils/invalid-input.js';
-import type { ActionRegistration } from '@jungjaehoon/mama-core';
 import type { ActionContext } from '@jungjaehoon/mama-core';
 import type { DatabaseAdapter } from '@jungjaehoon/mama-core/db-manager';
 import type { TimeZoneSetting } from '../runtime/timezone.js';
 import { durationEndEpoch, epochForCalendarValue } from '../runtime/timezone.js';
 import { storedSourceAccessFilter } from '../connectors/framework/stored-index-read.js';
+import { EVERY_CONVERSATION, type ProductRegistration } from './action-rights.js';
 
 type Access = ActionContext['access'];
 type Row = Record<string, unknown>;
@@ -62,8 +62,10 @@ function decodeMetadata(value: unknown): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
-function recentAction(ports: ReportReadPorts): ActionRegistration {
+function recentAction(ports: ReportReadPorts): ProductRegistration {
   return {
+    callers: EVERY_CONVERSATION,
+    quotesExternalText: false,
     contract: {
       name: 'source.recent',
       summary:
@@ -293,8 +295,10 @@ function recentAction(ports: ReportReadPorts): ActionRegistration {
   };
 }
 
-function upcomingAction(ports: ReportReadPorts): ActionRegistration {
+function upcomingAction(ports: ReportReadPorts): ProductRegistration {
   return {
+    callers: EVERY_CONVERSATION,
+    quotesExternalText: false,
     contract: {
       name: 'schedule.upcoming',
       summary:
@@ -405,6 +409,6 @@ function upcomingAction(ports: ReportReadPorts): ActionRegistration {
   };
 }
 
-export function reportSourceActionRegistrations(ports: ReportReadPorts): ActionRegistration[] {
+export function reportSourceActionRegistrations(ports: ReportReadPorts): ProductRegistration[] {
   return [recentAction(ports), upcomingAction(ports)];
 }

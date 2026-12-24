@@ -109,6 +109,7 @@ beforeEach(async () => {
   member = resolvePrincipalAccess(memberId, {
     adapter: database.adapter,
     ownerAccess: surface.ownerAccess,
+    actionsFor: surface.catalog.actionsFor,
     agentId: 'fixture-member-agent',
   });
   for (const [index, room] of rooms.entries()) {

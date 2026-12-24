@@ -14,7 +14,6 @@
  */
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ActionRegistration } from '@jungjaehoon/mama-core';
 
 import {
   execGwsAsync,
@@ -24,6 +23,7 @@ import {
   gwsTool,
 } from '../connectors/framework/gws-utils.js';
 import type { GwsCall } from './drive-actions.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export const GOOGLE_READ_ACTION = 'google.read';
 
@@ -161,10 +161,12 @@ export function gwsError(error: unknown, service: GoogleService, command: string
   }
 }
 
-export function googleReadActionRegistrations(ports: GoogleReadPorts): ActionRegistration[] {
+export function googleReadActionRegistrations(ports: GoogleReadPorts): ProductRegistration[] {
   const gws = ports.gws ?? execGwsAsync;
   return [
     {
+      callers: ['common', 'owner_dm'],
+      quotesExternalText: true,
       contract: {
         name: GOOGLE_READ_ACTION,
         readsConnector: { fromInput: 'service' },

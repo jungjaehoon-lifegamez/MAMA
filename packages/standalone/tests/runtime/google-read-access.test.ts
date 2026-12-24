@@ -81,6 +81,7 @@ describe('google.read grants and traces', () => {
     resolvePrincipalAccess(principalId, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: `agent-${principalId}`,
       ...(room === undefined ? {} : { room }),
     });

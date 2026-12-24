@@ -2,10 +2,11 @@ import { invalidInput } from '../utils/invalid-input.js';
 import { randomUUID } from 'node:crypto';
 import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { ActionContext, ActionRegistration, DatabaseInstance } from '@jungjaehoon/mama-core';
+import type { ActionContext, DatabaseInstance } from '@jungjaehoon/mama-core';
 import type { TimeZoneSetting } from '../runtime/timezone.js';
 import { activeOwnerMessageCaller } from '../runtime/owner-authority.js';
 import { validateTimeZone } from '../runtime/timezone.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export interface OwnerTimeZoneActionPorts {
   configPath: string;
@@ -38,9 +39,11 @@ function writeTimeZone(path: string, timeZone: string): void {
 
 export function ownerTimeZoneActionRegistrations(
   ports: OwnerTimeZoneActionPorts
-): ActionRegistration[] {
+): ProductRegistration[] {
   return [
     {
+      callers: ['common'],
+      quotesExternalText: false,
       contract: {
         name: 'owner.timezone.set',
         summary:

@@ -1,6 +1,6 @@
 import { invalidInput } from '../utils/invalid-input.js';
-import type { ActionRegistration } from '@jungjaehoon/mama-core';
 import type { JevQuestions } from '../replay/jev-client.js';
+import { EVERY_CONVERSATION, type ProductRegistration } from './action-rights.js';
 
 /** The Jev call the action makes; the daemon passes the configured client. */
 export interface JudgePorts {
@@ -31,9 +31,11 @@ const textOrStructure = {
  * returns only the ones that matter, so the rows never enter the model's context. The agent writes
  * the questions and weighs the answers; the host only carries them to Jev.
  */
-export function judgeActionRegistrations(ports: JudgePorts): ActionRegistration[] {
+export function judgeActionRegistrations(ports: JudgePorts): ProductRegistration[] {
   return [
     {
+      callers: EVERY_CONVERSATION,
+      quotesExternalText: false,
       contract: {
         name: 'judge',
         summary:

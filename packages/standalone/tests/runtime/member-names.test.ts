@@ -61,6 +61,7 @@ it.each(['plain DM', 'plain common', 'delta', 'scheduled', 'replay', 'subagent',
     const access = resolvePrincipalAccess(f.managingOwner, {
       adapter: f.runtime.database.adapter,
       ownerAccess: f.runtime.surface.ownerAccess,
+      actionsFor: f.runtime.surface.catalog.actionsFor,
       agentId: 'fixture-agent',
     });
     const common = ['plain common', 'delta', 'scheduled'].includes(origin);

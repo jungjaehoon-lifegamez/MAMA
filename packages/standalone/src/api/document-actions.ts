@@ -1,7 +1,7 @@
-import type { ActionRegistration } from '@jungjaehoon/mama-core';
 import { homedir } from 'node:os';
 import { credentialReadPaths } from '../runtime/backend-security.js';
 import { createDocumentRenderer, type DocumentRenderOptions } from '../tools/document-render.js';
+import { EVERY_CONVERSATION, type ProductRegistration } from './action-rights.js';
 
 export interface DocumentActionPorts extends DocumentRenderOptions {
   workspaceDir?: string;
@@ -10,9 +10,11 @@ export interface DocumentActionPorts extends DocumentRenderOptions {
   principalDeniedReadPaths?: (principalId: string) => readonly string[];
 }
 
-export function documentActionRegistrations(ports: DocumentActionPorts): ActionRegistration[] {
+export function documentActionRegistrations(ports: DocumentActionPorts): ProductRegistration[] {
   return [
     {
+      callers: EVERY_CONVERSATION,
+      quotesExternalText: false,
       contract: {
         name: 'document.render',
         summary:

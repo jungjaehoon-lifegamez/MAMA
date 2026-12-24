@@ -88,6 +88,7 @@ const room = (channel = '-100'): ActionContext => ({
   access: resolvePrincipalAccess(member, {
     adapter: db.adapter,
     ownerAccess: surface.ownerAccess,
+    actionsFor: surface.catalog.actionsFor,
     agentId: 'member-agent',
     room: channel,
   }),
@@ -250,6 +251,7 @@ it('does not identify a DM lesson shared into common by an owner-role member as 
     access: resolvePrincipalAccess(member, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: 'member-agent',
     }),
     session: { sourceMessageRef: 'telegram:20002:1' },

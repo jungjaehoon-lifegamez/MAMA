@@ -121,6 +121,7 @@ describe('P1 principal access through the product dispatcher', () => {
     resolvePrincipalAccess(id, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: 'agent-member-test',
     });
   const grant = (scope: PrincipalScopeGrantRef) =>
@@ -174,6 +175,7 @@ describe('P1 principal access through the product dispatcher', () => {
     const access = resolvePrincipalAccess(member, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: 'agent-member-test',
       room: '-100',
       commonChannelId: '-100',
@@ -182,6 +184,7 @@ describe('P1 principal access through the product dispatcher', () => {
     const otherRoom = resolvePrincipalAccess(member, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: 'agent-member-test',
       room: '-200',
       commonChannelId: '-100',
@@ -291,6 +294,7 @@ describe('P1 principal access through the product dispatcher', () => {
     const access = resolvePrincipalAccess(member, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: 'agent-member-test',
       room: '-100',
     });
@@ -369,7 +373,11 @@ describe('P1 principal access through the product dispatcher', () => {
   );
 
   it('resolves personal writes, granted reads and the bound private Telegram DM', () => {
-    expect(resolve()).toEqual(memberAccess());
+    const access = resolve();
+    expect({ ...access, actions: [...access.actions!].sort() }).toEqual({
+      ...memberAccess(),
+      actions: [...ROLE].sort(),
+    });
     const item = ownerMessageItem(
       {
         id: `telegram:${DM}:1`,

@@ -100,6 +100,7 @@ describe('P5 principal file delivery through the product dispatcher and Telegram
     resolvePrincipalAccess(principalId, {
       adapter: database.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: `agent-${principalId}`,
     });
   // Match the runtime's per-call resolution; no socket or native model is started.

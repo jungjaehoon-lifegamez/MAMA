@@ -1,7 +1,9 @@
-import { createPrincipalRepository, type ActionRegistration } from '@jungjaehoon/mama-core';
+import { createPrincipalRepository } from '@jungjaehoon/mama-core';
 import type { PersonalJobStore } from '../runtime/personal-jobs.js';
 import { messageTurnCaller, type OwnerMessageAuthority } from '../runtime/owner-authority.js';
-export const PERSONAL_JOB_ACTIONS = [
+import type { ProductRegistration } from './action-rights.js';
+
+const PERSONAL_JOB_ACTIONS = [
   'schedule.job.create',
   'schedule.job.list',
   'schedule.job.update',
@@ -10,7 +12,7 @@ export const PERSONAL_JOB_ACTIONS = [
 export function personalJobRegistrations(
   store: PersonalJobStore,
   authority: OwnerMessageAuthority
-): ActionRegistration[] {
+): ProductRegistration[] {
   const fields = {
     cron: {
       type: 'string',
@@ -38,6 +40,8 @@ export function personalJobRegistrations(
             ? ['id']
             : [];
     return {
+      callers: ['owner_dm', 'member_dm'],
+      quotesExternalText: false,
       contract: {
         name,
         summary: `${kind} your personal cron/heartbeat jobs in your own DM message turn only. Job results go to your DM; [ack] means nothing to tell. No other person or common session can manage them.`,

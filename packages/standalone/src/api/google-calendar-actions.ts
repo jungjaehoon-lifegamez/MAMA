@@ -10,11 +10,12 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { ActionContext, ActionRegistration } from '@jungjaehoon/mama-core';
+import type { ActionContext } from '@jungjaehoon/mama-core';
 
 import { execGwsAsync, GwsCliError } from '../connectors/framework/gws-utils.js';
 import type { GwsCall } from './drive-actions.js';
 import { gwsError } from './google-read-actions.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export const GOOGLE_CALENDAR_WRITE_ACTION = 'google.calendar.write';
 
@@ -121,10 +122,13 @@ export function calendarEventContext(ports: { scratchDir: string; gws?: GwsCall 
 
 export function googleCalendarWriteActionRegistrations(
   ports: GoogleCalendarWritePorts
-): ActionRegistration[] {
+): ProductRegistration[] {
   const gws = ports.gws ?? execGwsAsync;
   return [
     {
+      // An event a write returns carries what other participants wrote.
+      callers: ['common'],
+      quotesExternalText: true,
       contract: {
         name: GOOGLE_CALENDAR_WRITE_ACTION,
         readsConnector: { fixed: 'calendar' },

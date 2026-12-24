@@ -1,6 +1,6 @@
 import { invalidInput } from '../utils/invalid-input.js';
-import type { ActionRegistration } from '@jungjaehoon/mama-core';
 import { offsetIsoTime } from './work-actions.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export interface OwnerExchange {
   /** When the owner sent the message, epoch ms. */
@@ -38,9 +38,11 @@ function clip(text: string, chars: number): string {
  * The owner conversation for a span, read by the agent when a turn needs it: a daily page's
  * "what the owner decided" is spread over that day's exchanges, and nothing else reads them.
  */
-export function ownerMessageActionRegistrations(ports: OwnerMessagePorts): ActionRegistration[] {
+export function ownerMessageActionRegistrations(ports: OwnerMessagePorts): ProductRegistration[] {
   return [
     {
+      callers: ['common'],
+      quotesExternalText: false,
       contract: {
         name: 'owner.messages',
         summary:

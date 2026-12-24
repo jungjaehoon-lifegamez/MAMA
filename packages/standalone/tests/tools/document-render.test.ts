@@ -17,7 +17,6 @@ import { createDocumentRenderer, officeSandboxProfile } from '../../src/tools/do
 import { runCommand, type CommandRunner } from '../../src/tools/command-runner.js';
 import { documentActionRegistrations } from '../../src/api/document-actions.js';
 import { defaultToolsRoot } from '../../src/cli/commands/tools.js';
-import { MEMBER_ACTIONS, OWNER_ACTIONS } from '../../src/runtime/action-surface.js';
 import type { ActionContext } from '@jungjaehoon/mama-core';
 import { HOST_DOCUMENT_RENDER_ROOT } from '../../src/runtime/backend-security.js';
 
@@ -476,8 +475,6 @@ describe('host document renderer', () => {
   });
 
   it('resolves the caller workspace from host authority, including owners in personal DMs', async () => {
-    expect(MEMBER_ACTIONS).toContain('document.render');
-    expect(OWNER_ACTIONS).toContain('document.render');
     const host = fakeRenderer();
     const personal = join(root, 'personal');
     mkdirSync(personal);

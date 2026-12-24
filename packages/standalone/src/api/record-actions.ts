@@ -1,14 +1,16 @@
 import { invalidInput } from '../utils/invalid-input.js';
-import type { ActionRegistration } from '@jungjaehoon/mama-core';
+import type { ProductRegistration } from './action-rights.js';
 
 /**
  * Kagemusha's `contract_no_update`: a record order that finds nothing to record says so, with
  * its reason, instead of ending in silence. The tool trace of this call is the record; the host
  * reads it when it checks the order.
  */
-export function workNoUpdateActionRegistrations(): ActionRegistration[] {
+export function workNoUpdateActionRegistrations(): ProductRegistration[] {
   return [
     {
+      callers: ['common', 'common_room', 'room'],
+      quotesExternalText: false,
       contract: {
         name: 'work.no_update',
         summary:

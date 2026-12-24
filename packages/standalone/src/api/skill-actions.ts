@@ -1,16 +1,18 @@
-import type { ActionRegistration } from '@jungjaehoon/mama-core';
 import {
   activeOwnerMessageCaller,
   type OwnerMessageAuthority,
 } from '../runtime/owner-authority.js';
 import type { SkillStore } from '../runtime/skills.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export function skillActionRegistrations(
   skills: SkillStore,
   authority: OwnerMessageAuthority
-): ActionRegistration[] {
+): ProductRegistration[] {
   return [
     {
+      callers: ['common', 'owner_dm', 'member_dm'],
+      quotesExternalText: false,
       contract: {
         name: 'skill.list',
         summary:
@@ -42,6 +44,8 @@ export function skillActionRegistrations(
       },
     },
     {
+      callers: ['common', 'owner_dm', 'member_dm'],
+      quotesExternalText: false,
       contract: {
         name: 'skill.read',
         summary:
@@ -57,7 +61,9 @@ export function skillActionRegistrations(
         skills.read(context.access.principalId, (input as { id: string }).id),
     },
     ...(['publish', 'unpublish'] as const).map(
-      (action): ActionRegistration => ({
+      (action): ProductRegistration => ({
+        callers: ['common'],
+        quotesExternalText: false,
         contract: {
           name: `skill.${action}`,
           summary:

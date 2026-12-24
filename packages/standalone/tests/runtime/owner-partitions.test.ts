@@ -100,6 +100,7 @@ describe('P2a owner partitions through the catalog and dispatcher', () => {
     resolvePrincipalAccess(principalId, {
       adapter: db.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: 'agent-member-fixture',
     });
   const call = async <K extends keyof ActionData>(action: K, input: unknown, caller = access()) =>
@@ -195,6 +196,7 @@ describe('P2a owner partitions through the catalog and dispatcher', () => {
       resolvePrincipalAccess(member, {
         adapter: db.adapter,
         ownerAccess: expanded,
+        actionsFor: surface.catalog.actionsFor,
         agentId: 'agent-member-fixture',
       });
     expect(resolve().readScopes).toEqual([PARTITION]);
@@ -302,6 +304,7 @@ describe('P2a owner partitions through the catalog and dispatcher', () => {
       const caller = resolvePrincipalAccess(member, {
         adapter: db.adapter,
         ownerAccess: { ...writer, scopes: writer.defaultScopes },
+        actionsFor: surface.catalog.actionsFor,
         agentId: 'agent-member-fixture',
       });
       if (path === 'chain') {

@@ -9,8 +9,9 @@ nav_order: 2
 Use these actions inside a MAMA OS owner turn to read evidence, maintain work, and publish results.
 The public development-memory MCP server has a [separate tool surface](mcp-tools.md).
 
-The common runtime grants 57 actions (`OWNER_ACTIONS`). The table also lists the actions only a
-member's own DM has: `records.export`, `records.erase`, `memory.share` and the personal jobs
+Each action states where it is registered which conversations may call it: the common session, an
+owner's DM, a member's DM, a room in the common channel, any other room. The table also lists the
+actions only a member's own DM has: `records.export`, `records.erase`, `memory.share` and the personal jobs
 `schedule.job.*`. A DM gets a subset (see [People and their DMs](../guides/people.md)). `judge` needs Jev enabled, `deliver.<messenger>.file` an
 enabled messenger with `file_delivery` on, and `deliver.drive.file` a `delivery.drive` folder.
 Purpose text is the first sentence of each registered summary; inputs come from its schema. Required
@@ -109,6 +110,7 @@ The core catalog also registers actions that the owner runtime does not expose. 
 A name present in the shared catalog is not sufficient to make it callable by this agent.
 
 Sources: [runtime assembly](../../packages/standalone/src/runtime/action-surface.ts),
+[rights](../../packages/standalone/src/api/action-rights.ts),
 [core catalog](../../packages/mama-core/src/api/catalog.ts),
 [source](../../packages/standalone/src/api/source-actions.ts),
 [report source reads](../../packages/standalone/src/api/report-source-actions.ts),

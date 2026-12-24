@@ -4,7 +4,7 @@
  * what that credential reads; bind records the person's pick and starts collecting; disconnect stops
  * it and deletes what it collected. The common session's sources are the install's (connectors.json).
  */
-import type { ActionContext, ActionRegistration } from '@jungjaehoon/mama-core';
+import type { ActionContext } from '@jungjaehoon/mama-core';
 
 import type { AccountStore } from '../runtime/account-store.js';
 import {
@@ -13,6 +13,7 @@ import {
   type PersonalSourceKind,
   type PersonalSourceStore,
 } from '../runtime/personal-source-store.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export interface PersonalSourceActionPorts {
   ownerPrincipalId: string;
@@ -73,9 +74,11 @@ async function readable(
 
 export function personalSourceActionRegistrations(
   ports: PersonalSourceActionPorts
-): ActionRegistration[] {
+): ProductRegistration[] {
   return [
     {
+      callers: ['owner_dm'],
+      quotesExternalText: false,
       contract: {
         name: 'source.connect',
         summary:
@@ -99,6 +102,8 @@ export function personalSourceActionRegistrations(
       },
     },
     {
+      callers: ['owner_dm'],
+      quotesExternalText: true,
       contract: {
         name: 'source.channels',
         summary:
@@ -116,6 +121,8 @@ export function personalSourceActionRegistrations(
       },
     },
     {
+      callers: ['owner_dm'],
+      quotesExternalText: true,
       contract: {
         name: 'source.bind',
         summary:
@@ -163,6 +170,8 @@ export function personalSourceActionRegistrations(
       },
     },
     {
+      callers: ['owner_dm'],
+      quotesExternalText: false,
       contract: {
         name: 'source.disconnect',
         summary:
@@ -184,6 +193,8 @@ export function personalSourceActionRegistrations(
       },
     },
     {
+      callers: ['owner_dm'],
+      quotesExternalText: true,
       contract: {
         name: 'source.list',
         summary:

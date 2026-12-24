@@ -575,6 +575,7 @@ describe('personal scheduled turns and P10.2 recovery', () => {
         resolvePrincipalAccess(f.member, {
           adapter: f.runtime.database.adapter,
           ownerAccess: f.runtime.surface.ownerAccess,
+          actionsFor: f.runtime.surface.catalog.actionsFor,
           agentId: 'host',
         })
       ).toThrow(status);

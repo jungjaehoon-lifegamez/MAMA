@@ -62,6 +62,7 @@ it.each(['codex', 'claude'] as const)(
       const memberAccess = resolvePrincipalAccess(f.member, {
         adapter: runtime.database.adapter,
         ownerAccess: runtime.surface.ownerAccess,
+        actionsFor: runtime.surface.catalog.actionsFor,
         agentId: 'fixture-agent',
       });
       for (const access of [runtime.surface.ownerAccess, memberAccess]) {

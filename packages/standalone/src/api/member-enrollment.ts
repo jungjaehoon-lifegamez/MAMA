@@ -3,7 +3,6 @@ import {
   createPrincipalRepository,
   type ActionContext,
   type ActionDispatcher,
-  type ActionRegistration,
   type JudgmentAccess,
 } from '@jungjaehoon/mama-core';
 import type { DatabaseInstance } from '@jungjaehoon/mama-core/db-manager';
@@ -11,6 +10,7 @@ import { clearMemberSmokeState } from './member-smoke-state.js';
 import { memberNameAllowed } from './member-lifecycle.js';
 import { activeOwnerMessageCaller } from '../runtime/owner-authority.js';
 import { resolvePrincipalAccess } from '../runtime/principal-access.js';
+import type { ProductCatalog, ProductRegistration } from './action-rights.js';
 
 /** Transport facts supplied by the gateway only, never by action arguments. */
 export interface MemberSelection {
@@ -35,12 +35,15 @@ export function createMemberEnrollment(options: {
   /** The common channel; a common-session turn acts for a person only from there. */
   commonChannelId?: string;
   ownerAccess(): JudgmentAccess;
+  actionsFor: ProductCatalog['actionsFor'];
   ports?: MemberEnrollmentPorts;
   directoryChange?: <T>(work: () => Promise<T>) => Promise<T>;
 }) {
   // A completion exists only while a host-issued dispatcher operation is executing.
   const completions = new Map<string, MemberSelection>();
-  const registration: ActionRegistration = {
+  const registration: ProductRegistration = {
+    callers: ['common', 'owner_dm'],
+    quotesExternalText: false,
     contract: {
       name: 'manage.member.enroll',
       summary:
@@ -88,6 +91,7 @@ export function createMemberEnrollment(options: {
         const callerAccess = resolvePrincipalAccess(caller, {
           adapter: options.adapter,
           ownerAccess: options.ownerAccess(),
+          actionsFor: options.actionsFor,
           agentId: `member-agent:${caller}`,
         });
         const dm = callerAccess.destinations!.find(
@@ -157,6 +161,7 @@ export function createMemberEnrollment(options: {
         resolvePrincipalAccess(id, {
           adapter: options.adapter,
           ownerAccess: options.ownerAccess(),
+          actionsFor: options.actionsFor,
           agentId: `member-agent:${id}`,
         });
         clearMemberSmokeState(ports.memberRoot!, id);
@@ -182,6 +187,7 @@ export function createMemberEnrollment(options: {
       const personalAccess = resolvePrincipalAccess(person.principalId, {
         adapter: options.adapter,
         ownerAccess: options.ownerAccess(),
+        actionsFor: options.actionsFor,
         agentId: `member-agent:${person.principalId}`,
       });
       // The original request may be a common-channel turn; retain that room's host binding.

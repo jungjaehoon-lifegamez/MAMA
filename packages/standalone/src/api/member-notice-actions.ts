@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import {
   createPrincipalRepository,
   type ActionContext,
-  type ActionRegistration,
   type DatabaseInstance,
   type JudgmentAccess,
 } from '@jungjaehoon/mama-core';
@@ -12,6 +11,7 @@ import { resolvePrincipalAccess } from '../runtime/principal-access.js';
 import { isRecordOrderRow } from '../runtime/stimulus-delivery.js';
 import { parseRecordOrder, recordOrderBatches } from '../runtime/turn-orders.js';
 import type { TimeZoneSetting } from '../runtime/timezone.js';
+import type { ProductCatalog, ProductRegistration } from './action-rights.js';
 
 export interface MemberNoticePorts {
   mailbox(): Mailbox;
@@ -22,10 +22,11 @@ export function memberNoticeRegistrations(ports: {
   adapter: DatabaseInstance;
   ownerPrincipalId: string;
   ownerAccess(): JudgmentAccess;
+  actionsFor: ProductCatalog['actionsFor'];
   timeZone: TimeZoneSetting;
   notices?: MemberNoticePorts;
   read(ref: NoticeRef, access: JudgmentAccess): Promise<boolean>;
-}): ActionRegistration[] {
+}): ProductRegistration[] {
   const common = (context: ActionContext) => {
     if (context.access.principalId !== ports.ownerPrincipalId)
       throw Object.assign(new Error('Only the common session may use this action'), {
@@ -34,6 +35,8 @@ export function memberNoticeRegistrations(ports: {
   };
   return [
     {
+      callers: ['common'],
+      quotesExternalText: false,
       contract: {
         name: 'member.directory',
         summary:
@@ -57,6 +60,8 @@ export function memberNoticeRegistrations(ports: {
       },
     },
     {
+      callers: ['common'],
+      quotesExternalText: false,
       contract: {
         name: 'member.notice',
         summary:
@@ -164,6 +169,7 @@ export function memberNoticeRegistrations(ports: {
         const access = resolvePrincipalAccess(principalId, {
           adapter: ports.adapter,
           ownerAccess: ports.ownerAccess(),
+          actionsFor: ports.actionsFor,
           agentId: `member-agent:${principalId}`,
         });
         const readable: NoticeRef[] = [];

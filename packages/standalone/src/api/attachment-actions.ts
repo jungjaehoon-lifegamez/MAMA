@@ -2,7 +2,6 @@ import { mkdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type {
   ActionContext,
-  ActionRegistration,
   ActionSchemaObject,
   MemoryReadAllowance,
 } from '@jungjaehoon/mama-core';
@@ -20,6 +19,7 @@ import {
   validateWorkspaceFile,
   type OwnerFileSender,
 } from './file-delivery.js';
+import { EVERY_CONVERSATION, type ProductRegistration } from './action-rights.js';
 
 export interface AttachmentActionPorts {
   stored?: StoredSourceReader | null;
@@ -236,9 +236,11 @@ function workspaceFilesRoot(ports: AttachmentActionPorts): string {
 export function createAttachmentActionRegistrations(
   ports: AttachmentActionPorts,
   ownerPrincipalId: string
-): ActionRegistration[] {
+): ProductRegistration[] {
   return [
     {
+      callers: EVERY_CONVERSATION,
+      quotesExternalText: true,
       contract: {
         name: 'source.attachment.list',
         summary:
@@ -258,6 +260,8 @@ export function createAttachmentActionRegistrations(
       },
     },
     {
+      callers: EVERY_CONVERSATION,
+      quotesExternalText: true,
       contract: {
         name: 'source.attachment.download',
         summary:
@@ -324,48 +328,53 @@ export function createAttachmentActionRegistrations(
     // messengers that are enabled with file_delivery on, so the agent sees no file route it lacks.
     ...(['telegram', 'discord', 'slack'] as const)
       .filter((messenger) => ports[messenger] !== undefined)
-      .map((messenger) => ({
-        contract: {
-          name: `deliver.${messenger}.file`,
-          summary: `Send one regular file under the caller's workspace files directory through ${messenger}; images and documents use the messenger upload API.`,
-          inputSchema: ownerFileSchema,
-          examples: [{ title: 'Send a workspace result', input: { path: 'files/result.xlsx' } }],
-        },
-        exec: async (input: unknown, context: ActionContext) => {
-          const values = input as Record<string, unknown>;
-          const path = values.path;
-          if (typeof path !== 'string' || path.trim() === '') throw new Error('path is required');
-          if (typeof context.operationId !== 'string' || context.operationId.trim() === '') {
-            throw new Error(`deliver.${messenger}.file requires an operation id`);
-          }
-          const sender = ports[messenger]?.();
-          if (!sender) throw new Error(`${messenger} file delivery port is not configured`);
-          const isMember = context.access.principalId !== ownerPrincipalId;
-          // A member without its own paths must never inherit the owner's file authority.
-          if (isMember && !ports.principalPaths)
-            throw new Error('Member file delivery requires principal paths');
-          const workspace = ports.principalPaths
-            ? { workspaceDir: ports.principalPaths(context.access.principalId).workspaceDir }
-            : ports;
-          const filesRoot = workspaceFilesRoot(workspace);
-          // A relative path names a file in the caller's workspace, as document.render returns
-          // it; the daemon's own working directory is no one's workspace.
-          const validated = validateWorkspaceFile(
-            filesRoot,
-            resolve(dirname(filesRoot), path),
-            OWNER_FILE_MAX_UPLOAD_BYTES,
-            isMember
-          );
-          const caption = values.caption === undefined ? undefined : String(values.caption);
-          const result =
-            isMember && messenger === 'telegram'
-              ? await sender.sendFile(validated.path, caption, context.operationId, {
-                  access: context.access,
-                  filesRoot,
-                })
-              : await sender.sendFile(validated.path, caption, context.operationId);
-          return { path: validated.path, ...result };
-        },
-      })),
+      .map(
+        (messenger): ProductRegistration => ({
+          // People write to MAMA on Telegram, so only its files can go to the caller's own chat.
+          callers: messenger === 'telegram' ? EVERY_CONVERSATION : ['common'],
+          quotesExternalText: false,
+          contract: {
+            name: `deliver.${messenger}.file`,
+            summary: `Send one regular file under the caller's workspace files directory through ${messenger}; images and documents use the messenger upload API.`,
+            inputSchema: ownerFileSchema,
+            examples: [{ title: 'Send a workspace result', input: { path: 'files/result.xlsx' } }],
+          },
+          exec: async (input: unknown, context: ActionContext) => {
+            const values = input as Record<string, unknown>;
+            const path = values.path;
+            if (typeof path !== 'string' || path.trim() === '') throw new Error('path is required');
+            if (typeof context.operationId !== 'string' || context.operationId.trim() === '') {
+              throw new Error(`deliver.${messenger}.file requires an operation id`);
+            }
+            const sender = ports[messenger]?.();
+            if (!sender) throw new Error(`${messenger} file delivery port is not configured`);
+            const isMember = context.access.principalId !== ownerPrincipalId;
+            // A member without its own paths must never inherit the owner's file authority.
+            if (isMember && !ports.principalPaths)
+              throw new Error('Member file delivery requires principal paths');
+            const workspace = ports.principalPaths
+              ? { workspaceDir: ports.principalPaths(context.access.principalId).workspaceDir }
+              : ports;
+            const filesRoot = workspaceFilesRoot(workspace);
+            // A relative path names a file in the caller's workspace, as document.render returns
+            // it; the daemon's own working directory is no one's workspace.
+            const validated = validateWorkspaceFile(
+              filesRoot,
+              resolve(dirname(filesRoot), path),
+              OWNER_FILE_MAX_UPLOAD_BYTES,
+              isMember
+            );
+            const caption = values.caption === undefined ? undefined : String(values.caption);
+            const result =
+              isMember && messenger === 'telegram'
+                ? await sender.sendFile(validated.path, caption, context.operationId, {
+                    access: context.access,
+                    filesRoot,
+                  })
+                : await sender.sendFile(validated.path, caption, context.operationId);
+            return { path: validated.path, ...result };
+          },
+        })
+      ),
   ];
 }

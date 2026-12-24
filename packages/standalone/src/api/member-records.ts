@@ -5,7 +5,6 @@ import {
   exportPrincipalRecords,
   erasePrincipalRecords,
   type ActionContract,
-  type ActionRegistration,
   type JudgmentAccess,
   type PrincipalErasureReceipt,
 } from '@jungjaehoon/mama-core';
@@ -22,6 +21,7 @@ import {
   memberFileInventory,
   memberInventorySnapshot,
 } from './member-export.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export interface MemberRecordsTelegram extends TelegramFileSender {
   sendMemberText(access: JudgmentAccess, text: string, operationId: string): Promise<boolean>;
@@ -772,10 +772,12 @@ export function createMemberRecords(options: {
     if (kind === 'erase') erasing.add(row.principalId);
     return { status: 'scheduled', commandId };
   };
-  const registrations: ActionRegistration[] = [
+  const registrations: ProductRegistration[] = [
     'records.export',
     'records.erase',
-  ].map<ActionRegistration>((name) => ({
+  ].map<ProductRegistration>((name) => ({
+    callers: ['owner_dm', 'member_dm'],
+    quotesExternalText: false,
     contract: {
       name,
       summary:

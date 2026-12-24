@@ -12,12 +12,8 @@
  * in place instead of being written again.
  */
 import { spawn } from 'node:child_process';
-import type {
-  ActionContext,
-  ActionContract,
-  ActionDispatcher,
-  ActionRegistration,
-} from '@jungjaehoon/mama-core';
+import type { ActionContext, ActionContract, ActionDispatcher } from '@jungjaehoon/mama-core';
+import { EVERY_CONVERSATION, type ProductRegistration } from './action-rights.js';
 
 const WORKER_SOURCE = `
 const vm = require('node:vm');
@@ -275,7 +271,7 @@ export const CODE_ACT_CONTRACT: ActionContract = {
  */
 export function codeActRegistration(
   dispatcher: () => ActionDispatcher
-): ActionRegistration & { releasePrincipal(principalId: string): void } {
+): ProductRegistration & { releasePrincipal(principalId: string): void } {
   // Principals run concurrently; activity in one must not evict another's carried values.
   // Retain the latest four runs per principal; scripts can carry entire ledgers.
   const carriedByPrincipal = new Map<string, Map<string, CarriedValues>>();
@@ -283,6 +279,9 @@ export function codeActRegistration(
     releasePrincipal: (id) => {
       carriedByPrincipal.delete(id);
     },
+    callers: EVERY_CONVERSATION,
+    // It returns whatever its script read, source text included.
+    quotesExternalText: true,
     contract: CODE_ACT_CONTRACT,
     exec: async (input, context: ActionContext) => {
       const dispatch = dispatcher();

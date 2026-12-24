@@ -6,7 +6,6 @@
 import {
   createPrincipalRepository,
   type ActionContext,
-  type ActionRegistration,
   type PrincipalRepository,
 } from '@jungjaehoon/mama-core';
 import type { DatabaseAdapter } from '@jungjaehoon/mama-core/db-manager';
@@ -15,6 +14,7 @@ import type { ConnectorRegistry } from '../connectors/framework/connector-regist
 import { TrelloConnector } from '../connectors/trello/index.js';
 import type { TrelloBoardChannel } from '../connectors/trello/actions.js';
 import { holdsOwnerRole } from '../runtime/owner-authority.js';
+import { EVERY_CONVERSATION, type ProductRegistration } from './action-rights.js';
 
 export interface TrelloReadPorts {
   connectors?: () => ConnectorRegistry | null;
@@ -83,10 +83,12 @@ function boardNamed(
   return board;
 }
 
-export function trelloActionRegistrations(ports: TrelloReadPorts): ActionRegistration[] {
+export function trelloActionRegistrations(ports: TrelloReadPorts): ProductRegistration[] {
   let principals: PrincipalRepository | undefined;
   return [
     {
+      callers: EVERY_CONVERSATION,
+      quotesExternalText: true,
       contract: {
         name: 'trello.read',
         readsConnector: { fixed: 'trello' },

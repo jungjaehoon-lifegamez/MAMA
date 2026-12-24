@@ -66,6 +66,7 @@ describe('personal jobs through the product catalog', () => {
         : resolvePrincipalAccess(principalId, {
             adapter: db.adapter,
             ownerAccess: surface.ownerAccess,
+            actionsFor: surface.catalog.actionsFor,
             agentId: `fixture-agent:${principalId}`,
           }),
     session: { sourceMessageRef: 'telegram:fixture-dm:message' },

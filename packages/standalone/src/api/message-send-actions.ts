@@ -7,13 +7,13 @@
  * never the install's. The card names the account, the row keeps its id, and the run posts only
  * while the same account holds the credential.
  */
-import type { ActionRegistration } from '@jungjaehoon/mama-core';
 
 import { ChatworkConnector } from '../connectors/chatwork/index.js';
 import type { ConnectorRegistry } from '../connectors/framework/connector-registry.js';
 import { SlackConnector } from '../connectors/slack/index.js';
 import type { ApprovalActionPorts } from './approval-actions.js';
 import type { AccountService, AccountStore } from '../runtime/account-store.js';
+import type { ProductRegistration } from './action-rights.js';
 
 export const CHATWORK_MESSAGE_SEND_ACTION = 'chatwork.message.send';
 export const SLACK_MESSAGE_SEND_ACTION = 'slack.message.send';
@@ -130,9 +130,11 @@ interface SlackSend {
   threadTs?: string;
 }
 
-export function messageSendActionRegistrations(ports: MessageSendPorts): ActionRegistration[] {
+export function messageSendActionRegistrations(ports: MessageSendPorts): ProductRegistration[] {
   return [
     {
+      callers: ['common', 'owner_dm'],
+      quotesExternalText: false,
       contract: {
         name: CHATWORK_MESSAGE_SEND_ACTION,
         readsConnector: { fixed: 'chatwork' },
@@ -171,6 +173,8 @@ export function messageSendActionRegistrations(ports: MessageSendPorts): ActionR
       },
     },
     {
+      callers: ['common', 'owner_dm'],
+      quotesExternalText: false,
       contract: {
         name: SLACK_MESSAGE_SEND_ACTION,
         readsConnector: { fixed: 'slack' },

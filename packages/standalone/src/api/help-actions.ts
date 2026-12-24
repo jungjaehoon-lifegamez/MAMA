@@ -1,5 +1,6 @@
 import { invalidInput } from '../utils/invalid-input.js';
-import type { ActionContext, ActionContract, ActionRegistration } from '@jungjaehoon/mama-core';
+import type { ActionContext, ActionContract } from '@jungjaehoon/mama-core';
+import { EVERY_CONVERSATION, type ProductRegistration } from './action-rights.js';
 
 type Schema = Record<string, unknown>;
 
@@ -160,9 +161,11 @@ export interface HelpActionPorts {
   topics?(access: ActionContext['access']): Readonly<Record<string, string>>;
 }
 
-export function helpActionRegistrations(ports: HelpActionPorts): ActionRegistration[] {
+export function helpActionRegistrations(ports: HelpActionPorts): ProductRegistration[] {
   return [
     {
+      callers: EVERY_CONVERSATION,
+      quotesExternalText: false,
       contract: {
         name: 'help',
         summary:

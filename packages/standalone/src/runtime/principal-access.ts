@@ -2,8 +2,7 @@ import { createPrincipalRepository, type PrincipalRow } from '@jungjaehoon/mama-
 import type { DatabaseInstance } from '@jungjaehoon/mama-core/db-manager';
 import type { JudgmentAccess } from '@jungjaehoon/mama-core/knowledge';
 import type { MemoryScopeRef } from '@jungjaehoon/mama-core/memory/types';
-import { MEMBER_ACTIONS } from './action-surface.js';
-import { MEMBER_MANAGEMENT_ACTIONS } from '../api/member-lifecycle.js';
+import type { ProductCatalog } from '../api/action-rights.js';
 import { holdsOwnerRole } from './owner-authority.js';
 import {
   createPersonalSourceStore,
@@ -33,6 +32,8 @@ export function roomChatFloor(access: JudgmentAccess): number | undefined {
 export interface PrincipalAccessOptions {
   adapter: DatabaseInstance;
   ownerAccess: JudgmentAccess;
+  /** The product catalog's: what each kind of conversation may call. */
+  actionsFor: ProductCatalog['actionsFor'];
   agentId: string;
   /** The group a room conversation runs in; absent for the person's own DM. */
   room?: string;
@@ -55,7 +56,7 @@ export function resolvePrincipalAccess(
   principalId: string,
   options: PrincipalAccessOptions
 ): JudgmentAccess {
-  const { adapter, ownerAccess, agentId } = options;
+  const { adapter, ownerAccess, actionsFor, agentId } = options;
   const principal = adapter
     .prepare('SELECT kind, status, created_at FROM principals WHERE principal_id = ?')
     .get(principalId) as
@@ -111,29 +112,7 @@ export function resolvePrincipalAccess(
       connectors: [...connectors],
       channels: { ...channels, chat: [`telegram:${room}`] },
       destinations: [{ kind: 'telegram', id: room }],
-      actions: [
-        ...MEMBER_ACTIONS.filter(
-          (action) =>
-            !action.startsWith('schedule.job.') &&
-            !action.startsWith('memory.checkpoint.') &&
-            // Skills include the person's own workflows, and core graph and provenance reads do
-            // not know the room's enrollment floor; the room's source reads apply it.
-            ![
-              'memory.share',
-              'records.export',
-              'records.erase',
-              'skill.list',
-              'skill.read',
-              'graph.query',
-              'memory.read:provenance',
-            ].includes(action)
-        ),
-        'work.create',
-        'work.revise',
-        'work.link',
-        'work.no_update',
-        ...(room === options.commonChannelId ? ['manage.policy.read', 'manage.policy.update'] : []),
-      ],
+      actions: actionsFor(room === options.commonChannelId ? 'common_room' : 'room'),
       roomChannel: room,
       roomChatFloor: principal.created_at,
     } as JudgmentAccess;
@@ -192,31 +171,6 @@ export function resolvePrincipalAccess(
           ),
         }
       : {}),
-    actions: ownerRole
-      ? [
-          ...MEMBER_ACTIONS,
-          'drive.read',
-          'drive.download',
-          // Google is read with the owner's sign-in, so only an owner's own DM reads it (P6).
-          'google.read',
-          // Calendar writes stay in the common session until a person can connect their own Google
-          // login (approvals.md, G1). Messages are proposed on the person's own connected account
-          // (A5, P1), and accounts are connected here, in the person's own DM.
-          'approval.propose',
-          'chatwork.message.send',
-          'slack.message.send',
-          'account.connect',
-          'account.disconnect',
-          'account.list',
-          'source.connect',
-          'source.channels',
-          'source.bind',
-          'source.disconnect',
-          'source.list',
-          'report.read',
-          ...MEMBER_MANAGEMENT_ACTIONS,
-          'manage.member.enroll',
-        ]
-      : MEMBER_ACTIONS,
+    actions: actionsFor(ownerRole ? 'owner_dm' : 'member_dm'),
   };
 }

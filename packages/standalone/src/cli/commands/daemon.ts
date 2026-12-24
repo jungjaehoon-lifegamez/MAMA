@@ -891,6 +891,7 @@ export async function bootDaemon(options: DaemonBootOptions = {}): Promise<Daemo
         const access = resolvePrincipalAccess(principalId, {
           adapter: owner!.database.adapter,
           ownerAccess: owner!.surface.ownerAccess,
+          actionsFor: owner!.surface.catalog.actionsFor,
           agentId: `member-agent:${principalId}`,
         });
         if (!(await telegram.sendMemberText(access, text, key)))

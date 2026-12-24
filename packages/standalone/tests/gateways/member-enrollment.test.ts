@@ -164,6 +164,7 @@ async function fixture() {
     resolvePrincipalAccess(owner, {
       adapter: database.adapter,
       ownerAccess: surface.ownerAccess,
+      actionsFor: surface.catalog.actionsFor,
       agentId: 'person-agent',
     });
   let messageId = 0;
@@ -368,6 +369,7 @@ describe('P10.3 enrollment from owner-role DMs', () => {
     const access = resolvePrincipalAccess(other, {
       adapter: f.database.adapter,
       ownerAccess: f.surface.ownerAccess,
+      actionsFor: f.surface.catalog.actionsFor,
       agentId: 'fixture-other',
     });
     expect(
@@ -437,6 +439,7 @@ describe('P10.3 enrollment from owner-role DMs', () => {
     const otherAccess = resolvePrincipalAccess(other, {
       adapter: f.database.adapter,
       ownerAccess: f.surface.ownerAccess,
+      actionsFor: f.surface.catalog.actionsFor,
       agentId: 'fixture-other',
     });
     // Bind the fixture turn to its actual session, as the daemon mailbox does.
@@ -520,6 +523,7 @@ describe('P10.3 enrollment from owner-role DMs', () => {
     const access = resolvePrincipalAccess(other, {
       adapter: runtime.database.adapter,
       ownerAccess: runtime.surface.ownerAccess,
+      actionsFor: runtime.surface.catalog.actionsFor,
       agentId: 'fixture-manager',
     });
     const manage = async (change: string) => {
@@ -703,6 +707,7 @@ describe('host enrollment factory kept for owner DM administration', () => {
       adapter: f.database.adapter,
       ownerPrincipalId: 'common',
       ownerAccess: () => ownerAccess,
+      actionsFor: f.surface.catalog.actionsFor,
       isOwnerMessageTurn: () => true,
       ports: { memberRoot: f.root, requestSelection: async () => {} },
       directoryChange: createTurnChains('common').exclusive,

@@ -20,6 +20,7 @@ it.each(['codex', 'claude'] as const)(
     const plain = resolvePrincipalAccess(f.member, {
       adapter: f.runtime.database.adapter,
       ownerAccess: f.runtime.surface.ownerAccess,
+      actionsFor: f.runtime.surface.catalog.actionsFor,
       agentId: 'fixture-agent',
     });
     expect(plain.actions.some((name) => name.startsWith('manage.member.'))).toBe(false);
@@ -68,6 +69,7 @@ it.each([
   const ownerAccess = resolvePrincipalAccess(f.managingOwner, {
     adapter: f.runtime.database.adapter,
     ownerAccess: f.runtime.surface.ownerAccess,
+    actionsFor: f.runtime.surface.catalog.actionsFor,
     agentId: 'fixture-agent',
   });
   const unattributed = origin === 'discord common' || origin === 'slack common';

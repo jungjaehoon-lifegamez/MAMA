@@ -1,7 +1,8 @@
-import type { ActionContext, ActionRegistration, ActionSchemaObject } from '@jungjaehoon/mama-core';
+import type { ActionContext, ActionSchemaObject } from '@jungjaehoon/mama-core';
 import type { MemoryReadAllowance } from '@jungjaehoon/mama-core/api/catalog';
 import type { StoredSourceReader } from './stored-source-reader.js';
 import type { TimeZoneSetting } from '../runtime/timezone.js';
+import { EVERY_CONVERSATION, type ProductRegistration } from './action-rights.js';
 
 export interface SourcePorts {
   stored?: StoredSourceReader | null;
@@ -224,9 +225,11 @@ const sourceReadSchema = {
   ],
 };
 
-export function sourceActionRegistrations(ports: SourcePorts): ActionRegistration[] {
+export function sourceActionRegistrations(ports: SourcePorts): ProductRegistration[] {
   return [
     {
+      callers: EVERY_CONVERSATION,
+      quotesExternalText: true,
       contract: {
         name: 'source.search',
         summary:
@@ -288,6 +291,8 @@ export function sourceActionRegistrations(ports: SourcePorts): ActionRegistratio
       },
     },
     {
+      callers: EVERY_CONVERSATION,
+      quotesExternalText: true,
       contract: {
         name: 'source.read',
         summary:

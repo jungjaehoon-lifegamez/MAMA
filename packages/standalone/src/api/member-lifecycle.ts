@@ -1,6 +1,5 @@
 import {
   createPrincipalRepository,
-  type ActionRegistration,
   type ActionContext,
   type ActionContract,
   type JudgmentAccess,
@@ -11,6 +10,7 @@ import type { TimeZoneSetting } from '../runtime/timezone.js';
 import { activeOwnerMessageCaller, holdsOwnerRole } from '../runtime/owner-authority.js';
 import type { Mailbox } from '@jungjaehoon/mama-core/runtime/mailbox';
 import type { SerialTurnChain } from '../runtime/turn-chain.js';
+import type { ProductCatalog, ProductRegistration } from './action-rights.js';
 
 /**
  * A display name reaches other sessions' turn headers as host text, so it carries letters, digits,
@@ -59,13 +59,14 @@ export function memberLifecycleRegistrations(options: {
   adapter: DatabaseInstance;
   ownerPrincipalId: string;
   ownerAccess(): JudgmentAccess;
+  actionsFor: ProductCatalog['actionsFor'];
   isOwnerMessageTurn(sourceMessageRef: string, principalId: string): boolean;
   /** The common channel; a common-session turn acts for a person only from there. */
   commonChannelId?: string;
   timeZone: TimeZoneSetting;
   ports?: MemberLifecyclePorts;
   scheduleChange(name: string, input: unknown, context: MemberManagementContext): Promise<unknown>;
-}): ActionRegistration[] {
+}): ProductRegistration[] {
   let principals: ReturnType<typeof createPrincipalRepository> | undefined;
   const properties: NonNullable<ActionContract['inputSchema']['properties']> = {
     principalId: {
@@ -86,10 +87,12 @@ export function memberLifecycleRegistrations(options: {
       description: 'Project partition id. Owner default partitions cannot be granted.',
     },
   };
-  return MEMBER_MANAGEMENT_ACTIONS.map((name): ActionRegistration => {
+  return MEMBER_MANAGEMENT_ACTIONS.map((name): ProductRegistration => {
     const change = name.slice('manage.member.'.length);
     const scopeChange = change === 'grant' || change === 'revoke';
     return {
+      callers: ['common', 'owner_dm'],
+      quotesExternalText: false,
       contract: {
         name,
         summary:
@@ -241,6 +244,7 @@ export function memberLifecycleRegistrations(options: {
             resolvePrincipalAccess(principalId, {
               adapter: options.adapter,
               ownerAccess,
+              actionsFor: options.actionsFor,
               agentId: `member-agent:${principalId}`,
             });
           }
@@ -259,6 +263,7 @@ export function memberLifecycleRegistrations(options: {
               resolvePrincipalAccess(principalId, {
                 adapter: options.adapter,
                 ownerAccess,
+                actionsFor: options.actionsFor,
                 agentId: `member-agent:${principalId}`,
               });
             return { status, cancelledInputs: ports.cancelQueued(principalId, `member_${change}`) };
