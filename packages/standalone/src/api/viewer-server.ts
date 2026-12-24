@@ -1,5 +1,4 @@
 import { isErasedRecord } from '@jungjaehoon/mama-core';
-import { VIEWER_HISTORY_READ } from '../runtime/current-memory.js';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   closeSync,
@@ -661,11 +660,12 @@ export function createViewerServer(options: ViewerServerOptions): ViewerServer {
   const callAction = async (action: string, input: Record<string, unknown>): Promise<unknown> => {
     const operationId = `viewer:${action}:${randomUUID()}`;
     const call: ActionCall = { action, input, operationId };
-    const context = {
+    // The Viewer browses what was saved, replaced records included; the agent reads current ones.
+    const context: ActionContext = {
       access: options.ownerAccess,
       operationId,
-      [VIEWER_HISTORY_READ]: true,
-    } as ActionContext;
+      memoryHistory: true,
+    };
     const result = await options.dispatch(call, context);
     if (result.status === 'completed') return result.data;
     const status = actionFailureStatus(result);

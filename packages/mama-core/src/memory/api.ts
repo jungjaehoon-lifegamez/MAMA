@@ -4,6 +4,7 @@ import { canonicalizeJSON } from '../canonicalize.js';
 import { ensureMemoryScope } from '../db-manager.js';
 import type { DatabaseAdapter } from '../db-manager.js';
 import { appendOutcomeAmendment } from './write-adapters.js';
+import { currentMemorySql, historicalMemoryIds } from './current-memory.js';
 import { formatList, formatContext } from '../decision-formatter.js';
 import { warn as logWarn } from '../debug-logger.js';
 import type { TextCompletion } from '../runtime/text-completion.js';
@@ -259,7 +260,8 @@ export async function readMemoryRecordsInScopes(
 export async function readMemoryRecordById(
   adapter: DatabaseInstance,
   memoryId: string,
-  scopes: readonly MemoryScopeRef[]
+  scopes: readonly MemoryScopeRef[],
+  options: { currentOnly?: boolean } = {}
 ): Promise<MemoryRecord | ErasedRecord | null> {
   const id = memoryId.trim();
   const scopeClause = scopeBoundRowsClause(scopes);
@@ -271,6 +273,7 @@ export async function readMemoryRecordById(
               d.outcome, d.payload_json, d.erased_at
        FROM decisions d
        WHERE d.id = ? AND ${scopeClause.sql}
+         ${options.currentOnly ? `AND ${currentMemorySql('d')}` : ''}
        LIMIT 1`
     )
     .get(id, ...scopeClause.params) as Record<string, unknown> | undefined;
@@ -1629,14 +1632,15 @@ export async function recallMemory(
   // A retirement or an outcome change audits another record; it is not a belief. Default recall
   // leaves it out and history shows it. Only the host writers put `amended` in a payload.
   if (!options.includeHistory && matched.length > 0) {
-    const amendments = amendmentIds(
-      adapter,
-      matched.map((record) => record.id)
-    );
-    if (amendments.size > 0) {
-      matched = matched.filter((record) => !amendments.has(record.id));
+    const matchedIds = matched.map((record) => record.id);
+    const left = new Set([
+      ...amendmentIds(adapter, matchedIds),
+      ...(options.currentOnly ? historicalMemoryIds(adapter, matchedIds) : []),
+    ]);
+    if (left.size > 0) {
+      matched = matched.filter((record) => !left.has(record.id));
       fusedHits = fusedHits.filter(
-        (hit) => hit.source_type !== 'decision' || !amendments.has(hit.source_id)
+        (hit) => hit.source_type !== 'decision' || !left.has(hit.source_id)
       );
     }
   }
@@ -1730,11 +1734,12 @@ export async function recallMemory(
       });
       // A link an agent stated can point at a retirement or an outcome change; it stays out too.
       if (expandedOnly.length > 0) {
-        const amendments = amendmentIds(
-          adapter,
-          expandedOnly.map((e) => e.id)
-        );
-        expandedOnly = expandedOnly.filter((e) => !amendments.has(e.id));
+        const expandedIds = expandedOnly.map((e) => e.id);
+        const left = new Set([
+          ...amendmentIds(adapter, expandedIds),
+          ...(options.currentOnly ? historicalMemoryIds(adapter, expandedIds) : []),
+        ]);
+        expandedOnly = expandedOnly.filter((e) => !left.has(e.id));
       }
     } else if (options.kind !== undefined) {
       expandedOnly = expandedOnly.filter((e) => {
@@ -2454,7 +2459,7 @@ function withLinkPointers<T extends { id: string; related_to?: string | null }>(
         .prepare(
           `SELECT id, topic, decision, status, erased_at FROM decisions
             WHERE id IN (${otherIds.map(() => '?').join(', ')})
-            ${currentOnly ? "AND COALESCE(status,'active')='active' AND superseded_by IS NULL" : ''}`
+            ${currentOnly ? `AND ${currentMemorySql()}` : ''}`
         )
         .all(...otherIds) as Array<{
         id: string;
@@ -3282,7 +3287,7 @@ export async function listDecisionsInAdapter(
     const topicPrefix = typeof options.topicPrefix === 'string' ? options.topicPrefix.trim() : '';
     // A prefix read keeps superseded rows: they are the item's earlier rounds.
     const currency = options.currentOnly
-      ? "AND COALESCE(d.status,'active')='active' AND d.superseded_by IS NULL"
+      ? `AND ${currentMemorySql('d')}`
       : topicPrefix
         ? ''
         : 'AND d.superseded_by IS NULL';

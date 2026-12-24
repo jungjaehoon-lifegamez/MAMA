@@ -494,6 +494,56 @@ describe('Story R2: client/ipc — describe, call, getOperation over a real Unix
     socket.destroy();
   });
 
+  it('a caller cannot state over the socket that a read is of history', async () => {
+    let seen: object | undefined;
+    const echoCatalog = createCatalog([
+      {
+        contract: {
+          name: 'test.echo_context',
+          summary: 'test-only: records the context the server built',
+          inputSchema: { type: 'object', additionalProperties: true },
+        },
+        exec: (_input, context) => {
+          seen = context;
+          return { ok: true };
+        },
+      },
+    ]);
+    const contextSocket = join(dir, 'context.sock');
+    const contextServer = await createActionIpcServer({
+      socketPath: contextSocket,
+      catalog: echoCatalog,
+      dispatch: createDispatcher(echoCatalog),
+      resolveAccess: () => ({ ...ACCESS, actions: ['test.echo_context'] }),
+      sessionFacts: () => ({}),
+    });
+    const socket = createConnection(contextSocket);
+    await new Promise<void>((resolve, reject) => {
+      socket.once('connect', resolve);
+      socket.once('error', reject);
+    });
+    socket.write(
+      encodeFrame({
+        requestId: newRequestId(),
+        kind: 'call',
+        credential: GOOD_CREDENTIAL,
+        action: 'test.echo_context',
+        input: { memoryHistory: true },
+        memoryHistory: true,
+        context: { memoryHistory: true },
+        session: { memoryHistory: true },
+      } as never)
+    );
+    expect(await readOneFrame(socket)).toMatchObject({
+      ok: true,
+      result: { status: 'completed' },
+    });
+    socket.destroy();
+    await contextServer.close();
+    expect(seen).toBeDefined();
+    expect(JSON.stringify(seen)).not.toContain('memoryHistory');
+  });
+
   it('sessionFacts lands in context.session — composed server-side, never from the payload', async () => {
     let seen: { session?: unknown; access?: unknown } = {};
     const echoCatalog = createCatalog([

@@ -114,8 +114,6 @@ import {
 } from '../api/personal-source-actions.js';
 import { createPersonalSourceStore } from './personal-source-store.js';
 
-import { currentMemoryReads } from './current-memory.js';
-
 /** The core actions the product offers, and what each registration would state were it the
  * product's own. Core's other actions are not offered. */
 const CORE_ACTIONS: Readonly<Record<string, ActionRights>> = {
@@ -337,7 +335,7 @@ export function createActionSurface(options: ActionSurfaceOptions): ActionSurfac
             options.adapter,
             options.ownerPrincipalId
           )
-        : currentMemoryReads(options.adapter, registration)
+        : registration
     )
     .map((registration) => ({
       ...registration,

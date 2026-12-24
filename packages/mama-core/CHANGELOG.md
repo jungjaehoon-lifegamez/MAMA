@@ -15,6 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   usage limit with the reset of the exhausted window from `rate_limit_event`. A turn that used a
   tool, continued one, or left a child agent running keeps today's path.
 
+### Changed
+
+- `currentMemoryOnly` covers all five memory reads: `memory.read:record`, `memory.read:provenance`
+  and `graph.query` as well as `memory.search` and `memory.read:timeline`. One rule says what is
+  current (an active or unset status, and nothing that replaced it). Links, edges and `replaces` ids
+  to other records are left out, and such a record asked for by id answers as a missing one. The
+  host can state `memoryHistory` in an action's context for a read of history; callers cannot.
+  Without the option nothing changes.
+
 ## [8.13.0] - 2026-12-21
 
 ### Fixed

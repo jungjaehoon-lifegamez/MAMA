@@ -29,6 +29,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A lesson search that does not complete no longer fails a member's message. It is logged and the
   turn goes on with the lessons the other searches found, as in the common conversation.
 
+- The Viewer's timeline, similar records and memory search show replaced and retired records again,
+  as its detail view does. The limit to current records that the agent reads under applied to them
+  too, although 0.86.0 said the Viewer reads saved history.
+
 ### Changed
 
 - The common conversation, a person's DM and a room are built by one constructor from a profile

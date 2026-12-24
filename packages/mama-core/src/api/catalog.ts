@@ -32,6 +32,7 @@ import {
   readProjectRollups,
   readSavedTimeline,
 } from '../memory/dashboard-read.js';
+import { currentGraphPage, withoutPredecessors } from '../memory/current-memory.js';
 import { countGraphNodes, readGraphEdges, readGraphNodes } from '../memory/graph-read.js';
 import { sanitizeRecallBundle, sanitizeRecallText } from '../memory/recall-sanitize.js';
 import { ingestSource } from '../knowledge/source-ingest.js';
@@ -91,6 +92,12 @@ export interface ActionContext {
    * window fails closed (no connectors means no raw events).
    */
   readAllowance?: MemoryReadAllowance;
+  /**
+   * This read is of history: where the consumer limits its memory reads to current records
+   * (`currentMemoryOnly`), the call gets the others too. Server-stated like `access`; no action
+   * takes it as input and no transport carries it.
+   */
+  memoryHistory?: boolean;
   /**
    * Host-bound cancellation handle for long reads/downloads. Absent over
    * transports that cannot carry it — actions must run without it.
@@ -769,6 +776,11 @@ export function coreActionRegistrations(
   knowledge: Knowledge,
   adapter: DatabaseInstance,
   deps?: {
+    /**
+     * The five memory reads (memory.search, memory.read:record, :provenance, :timeline and
+     * graph.query) answer from current records only: no replaced or retired record, no link or
+     * edge to one, and one asked for by id answers as one that does not exist.
+     */
     currentMemoryOnly?: boolean;
     /** Undefined retains the consumer's legacy checkpoints; explicit scopes isolate hand-offs. */
     checkpointScopes?: (access: JudgmentAccess) => readonly MemoryScopeRef[] | undefined;
@@ -812,6 +824,8 @@ export function coreActionRegistrations(
   const effects = deps?.effects;
   const effectLedger = deps?.effectLedger;
   const runner = deps?.runner;
+  const currentOnlyFor = (context: ActionContext): boolean =>
+    deps?.currentMemoryOnly === true && context.memoryHistory !== true;
 
   /** One receipt for a write recall can return. */
   const recordWriteReceipt = (context: ActionContext, action: string, ref: string | null): void => {
@@ -843,7 +857,8 @@ export function coreActionRegistrations(
       contract: {
         name: 'graph.query',
         summary:
-          'Read the work graph: overview roots, neighbors, paths, timelines, and hydrated details under the caller authority. Each view takes its own inputs: browse pages every visible edge and accepts only history, relations, asOf, limit and cursor; paths requires from and to; neighbors, timeline and detail need seeds or a search. search resolves a name spelling to its registered node or alias; an empty page with coverage.search_no_match means nothing is registered under that spelling. Ref kinds are memory, case, report, edge, raw, registry and observation; a work item is reached through its memory (revision) records.',
+          'Read the work graph: overview roots, neighbors, paths, timelines, and hydrated details under the caller authority. Each view takes its own inputs: browse pages every visible edge and accepts only history, relations, asOf, limit and cursor; paths requires from and to; neighbors, timeline and detail need seeds or a search. search resolves a name spelling to its registered node or alias; an empty page with coverage.search_no_match means nothing is registered under that spelling. Ref kinds are memory, case, report, edge, raw, registry and observation; a work item is reached through its memory (revision) records.' +
+          (deps?.currentMemoryOnly ? ' Only current memory nodes are available.' : ''),
         inputSchema: workGraphQuerySchema,
         examples: [
           {
@@ -858,13 +873,18 @@ export function coreActionRegistrations(
               history: 'all',
             },
           },
-        ],
+        ].filter(({ input }) => !(deps?.currentMemoryOnly && input.history === 'all')),
       },
-      exec: (input, context) => {
+      exec: async (input, context) => {
         const maxSourceMs = context.readAllowance?.maxSourceMs;
         const access =
           maxSourceMs === undefined ? context.access : { ...context.access, maxSourceMs };
-        return knowledge.queryGraph(input as WorkGraphQuery, access);
+        const query = input as WorkGraphQuery;
+        if (!currentOnlyFor(context)) return knowledge.queryGraph(query, access);
+        return currentGraphPage(
+          adapter,
+          await knowledge.queryGraph({ ...query, history: 'current' }, access)
+        );
       },
     },
     {
@@ -1181,8 +1201,9 @@ export function coreActionRegistrations(
     {
       contract: {
         name: 'memory.search',
-        summary:
-          'Search or list memory records under the caller authority. Omitted scopes read the admitted corpus; explicit scopes must be a subset of it. With a query this is the semantic recall path (vector + lexical fusion), each hit lists the records its stated links reach (links: id, topic, relation, reason, corrected_by), and a result reached through a link names the hit it came from (related_to), the relation (graph_source), the reason (edge_reason) and any correction (edge_corrected_by); a hit that is one revision of a work item names it (work_item: commitment_id, revision, head_revision), and an earlier revision can rank above the head that corrected it, so open the head before answering from it; without one it is the exact topic-prefix ledger read.',
+        summary: deps?.currentMemoryOnly
+          ? 'Search current memories by query, or list current entries by topicPrefix. Replaced records and links to them are omitted.'
+          : 'Search or list memory records under the caller authority. Omitted scopes read the admitted corpus; explicit scopes must be a subset of it. With a query this is the semantic recall path (vector + lexical fusion), each hit lists the records its stated links reach (links: id, topic, relation, reason, corrected_by), and a result reached through a link names the hit it came from (related_to), the relation (graph_source), the reason (edge_reason) and any correction (edge_corrected_by); a hit that is one revision of a work item names it (work_item: commitment_id, revision, head_revision), and an earlier revision can rank above the head that corrected it, so open the head before answering from it; without one it is the exact topic-prefix ledger read.',
         inputSchema: memorySearchSchema,
         examples: [
           {
@@ -1211,6 +1232,7 @@ export function coreActionRegistrations(
           diagnostics?: boolean;
           useReranking?: boolean;
         };
+        const currentOnly = currentOnlyFor(context);
         const scopes = boundReadScopesFor(context.access, query.scopes);
         if (scopes.length === 0) {
           // No admitted scopes means no visible corpus — an honest empty page,
@@ -1219,18 +1241,21 @@ export function coreActionRegistrations(
         }
         if (typeof query.query !== 'string' || query.query.trim().length === 0) {
           const rows = await listDecisionsInAdapter(adapter, {
-            currentOnly: deps?.currentMemoryOnly,
+            currentOnly,
             excludeErased: true,
             limit: query.limit,
             kind: query.kind,
             topicPrefix: query.topicPrefix,
             scopes,
           });
-          const items = Array.isArray(rows) ? rows.filter((record) => !isErasedRecord(record)) : [];
+          const records = Array.isArray(rows)
+            ? rows.flatMap((record) => (isErasedRecord(record) ? [] : [record]))
+            : [];
+          const items = currentOnly ? withoutPredecessors(adapter, records) : records;
           return { success: true, results: items, count: items.length };
         }
         const result = (await suggestInAdapter(adapter, query.query, {
-          currentOnly: deps?.currentMemoryOnly,
+          currentOnly,
           limit: query.limit,
           kind: query.kind,
           threshold: query.threshold,
@@ -1400,7 +1425,7 @@ export function coreActionRegistrations(
           limit?: number;
         };
         const page = await readSavedTimeline(adapter, boundReadScopesFor(context.access), {
-          currentOnly: deps?.currentMemoryOnly,
+          currentOnly: currentOnlyFor(context),
           ...(query.since === undefined ? {} : { since: timelineBound(query.since, 'since') }),
           ...(query.until === undefined ? {} : { until: timelineBound(query.until, 'until') }),
           ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
@@ -1632,6 +1657,7 @@ export function coreActionRegistrations(
         const allowance = context.readAllowance;
         return resolveMemoryProvenanceLive(adapter, body.memory_id, {
           scopes,
+          currentOnly: currentOnlyFor(context),
           connectors: allowance?.connectors ?? [],
           wideConnectors: allowance?.wideConnectors ?? [],
           ...(allowance?.channels ? { channels: allowance.channels } : {}),
@@ -1684,7 +1710,9 @@ export function coreActionRegistrations(
           );
         }
         const scopes = boundReadScopesFor(context.access, body.scopes);
-        const record = await readMemoryRecordById(adapter, memoryId, scopes);
+        const record = await readMemoryRecordById(adapter, memoryId, scopes, {
+          currentOnly: currentOnlyFor(context),
+        });
         return {
           record: record
             ? isErasedRecord(record)

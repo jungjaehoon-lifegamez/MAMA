@@ -9,6 +9,7 @@ import { recordScopes, type ErasedRecord } from '../identity/erased-record.js';
  * admits nothing gets empty lists rather than the whole file.
  */
 import { ensureMemoryScope, type DatabaseAdapter } from '../db-manager.js';
+import { currentMemorySql } from './current-memory.js';
 
 export interface DecisionListingRow {
   id: string;
@@ -147,7 +148,7 @@ export async function readSavedTimeline(
                SELECT 1 FROM memory_scope_bindings msb
                WHERE msb.memory_id = d.id AND msb.scope_id IN (${placeholders})
              )
-         ${options.currentOnly ? "AND COALESCE(d.status,'active')='active' AND d.superseded_by IS NULL" : ''}
+         ${options.currentOnly ? `AND ${currentMemorySql('d')}` : ''}
          ${options.since === undefined ? '' : 'AND d.created_at >= ?'}
          ${options.until === undefined ? '' : 'AND d.created_at < ?'}
          ${after === null ? '' : 'AND (d.created_at < ? OR (d.created_at = ? AND d.id < ?))'}

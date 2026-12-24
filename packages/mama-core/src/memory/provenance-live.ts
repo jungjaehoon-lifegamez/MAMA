@@ -26,6 +26,7 @@ import {
 import type { DatabaseAdapter } from '../db-manager.js';
 import type { MemoryScopeRef } from './types.js';
 import { isChannelGranted, type ChannelGrant } from '../knowledge/access.js';
+import { historicalMemoryIds } from './current-memory.js';
 import { getMemoryProvenance } from './provenance-query.js';
 import {
   resolveMemoryProvenance,
@@ -76,6 +77,8 @@ export interface LiveProvenanceOptions {
   readObservationBody?: (observationId: string) => ObservationBodyReadResult;
   /** Scopes active NOW. Not the scopes the memory was written under. */
   scopes: MemoryScopeRef[];
+  /** A record that is not current answers as one that does not exist. */
+  currentOnly?: boolean;
   /** Raw connectors this caller may read. Empty means NO raw events, never all. */
   connectors: readonly string[];
   /** Connector-wide read authority stated by the principal, never by tool input. */
@@ -515,7 +518,10 @@ export async function resolveMemoryProvenanceLive(
   memoryId: string,
   options: LiveProvenanceOptions
 ): Promise<ProvenanceResolution | ErasedRecord> {
-  const record = await loadRecord(adapter, memoryId, options.scopes);
+  const record =
+    options.currentOnly && historicalMemoryIds(adapter, [memoryId.trim()]).size > 0
+      ? null
+      : await loadRecord(adapter, memoryId, options.scopes);
   if (record && isErasedRecord(record)) return record;
   const visibleMemoryRefs = await resolveVisibleMemoryRefs(adapter, record, options.scopes);
   const statement = adapter.prepare(
